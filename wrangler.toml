@@ -13,3 +13,16 @@ binding = "NEOVV_KV"
 
 [observability]
 enabled = true
+
+# Connexion permanente à Discord pour les arrivées et départs de membres
+[[durable_objects.bindings]]
+name = "GATEWAY"
+class_name = "Gateway"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Gateway"]
+
+# Vérifie la connexion toutes les 10 minutes
+[triggers]
+crons = ["*/10 * * * *"]
