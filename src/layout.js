@@ -120,6 +120,7 @@ export const T = { TEXT: 0, VOICE: 2, CATEGORY: 4, ANNOUNCE: 5, FORUM: 15 };
 export const CATEGORIES = [
   { key: 'c_infos', name: '➜ Infos', preset: 'public_ro', channels: [
     { key: 'bienvenue', name: '👋・bienvenue', preset: 'public_react', topic: 'Les nouveaux arrivants.' },
+    { key: 'au_revoir', name: '🚪・au-revoir', preset: 'public_react', topic: 'Les membres qui quittent le serveur.' },
     { key: 'reglement', name: '📖・règlement', preset: 'public_ro', topic: 'Les règles du serveur.' },
     { key: 'infos', name: 'ℹ️・infos', preset: 'public_ro', topic: 'Qui je suis, ce que je fais, les liens utiles.' },
     { key: 'roles', name: '🎭・rôles', preset: 'public_ro', topic: 'Choisis tes notifications et ton métier.' },
