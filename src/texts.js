@@ -55,6 +55,7 @@ export function panels(ctx) {
           `• Passer commande ou demander un devis : ${ch(c.commander)}`,
           `• Faire créer ton portfolio : ${ch(c.portfolio)}`,
           `• Les modèles gratuits : ${ch(c.free)}`,
+          `• Trouver des collabs, des cours ou de l'aide : ${ch(c.collabs)} ${ch(c.cours)} ${ch(c.entraide)}`,
           `• Une question : ${ch(c.support)}`,
           '',
           `Discord : **${OWNER_TAG}**`,
@@ -69,12 +70,12 @@ export function panels(ctx) {
       embeds: [{
         color: BRAND,
         title: '🎭 Tes rôles',
-        description: 'Choisis les notifications que tu veux recevoir et ce qui t\'intéresse. Tu peux changer quand tu veux : sélectionne ou désélectionne, puis valide.',
+        description: 'Choisis les notifications que tu veux recevoir et ton métier. Ton métier t\'ouvre son salon dans la catégorie Métiers. Tu peux changer quand tu veux : sélectionne ou désélectionne, puis valide.',
         footer: FOOT,
       }],
       components: [
-        row({ type: 3, custom_id: 'roles:notif', placeholder: '🔔 Notifications', min_values: 0, max_values: opts('notif').length, options: opts('notif') }),
-        row({ type: 3, custom_id: 'roles:interest', placeholder: '✨ Centres d\'intérêt', min_values: 0, max_values: opts('interest').length, options: opts('interest') }),
+        row({ type: 3, custom_id: 'roles:notif', placeholder: '🔔 Mes notifications', min_values: 0, max_values: opts('notif').length, options: opts('notif') }),
+        row({ type: 3, custom_id: 'roles:metier', placeholder: '🧰 Mon métier', min_values: 0, max_values: opts('metier').length, options: opts('metier') }),
       ],
     },
 
@@ -182,6 +183,33 @@ export function panels(ctx) {
       }],
     },
 
+    giveaways: {
+      embeds: [{
+        color: BRAND,
+        title: '🎉 Giveaways',
+        description: `Les concours de Neovv sont publiés ici : modèles, commandes offertes, Robux… Pour être prévenu, prends le rôle 🎉 Giveaways dans ${ch(c.roles)}.\n\nUn seul compte par personne, les gagnants sont contactés uniquement ici ou en ticket.`,
+        footer: FOOT,
+      }],
+    },
+
+    events: {
+      embeds: [{
+        color: BRAND,
+        title: '🎮 Events',
+        description: `Lives, concours de création, game jams et sessions de questions-réponses. Les events apparaissent aussi en haut de la liste des salons, dans « Événements ». Pour être prévenu, prends le rôle 🎮 Events dans ${ch(c.roles)}.`,
+        footer: FOOT,
+      }],
+    },
+
+    presentations: {
+      embeds: [{
+        color: BRAND,
+        title: '🙌 Présente-toi',
+        description: 'Un message par personne, par exemple :\n\n**Pseudo :**\n**Ce que je fais :** scripteur, builder, graphiste…\n**Mes projets :**\n**Ce que je cherche :** une collab, apprendre, un client…\n**Liens :** portfolio, réseaux',
+        footer: FOOT,
+      }],
+    },
+
     support: {
       embeds: [{
         color: BRAND,
@@ -203,30 +231,66 @@ export function panels(ctx) {
   };
 }
 
-// Premiers posts des forums
+// Premiers posts des forums (épinglés)
+const pin = (title, lines) => ({ embeds: [{ color: BRAND, title, description: lines.join('\n'), footer: FOOT }] });
 export const FORUM_POSTS = {
-  free: {
-    name: '📌 Conditions d\'utilisation des Free Neovv',
-    tag: null,
-    message: {
-      embeds: [{
-        color: BRAND,
-        title: '📌 Conditions d\'utilisation',
-        description: [
-          'Les modèles publiés ici sont **gratuits**. Tu peux :',
-          '✅ les utiliser dans tes projets, même commerciaux',
-          '✅ les modifier comme tu veux',
-          '',
-          'Tu ne peux pas :',
-          '❌ les revendre ou les redistribuer tels quels',
-          '❌ dire que tu les as créés',
-          '',
-          'Un crédit « Neovv » est apprécié mais pas obligatoire. Pour une version sur mesure, passe par le salon des commandes.',
-        ].join('\n'),
-        footer: FOOT,
-      }],
-    },
-  },
+  free: { name: '📌 Conditions d\'utilisation des Free Neovv', message: pin('📌 Conditions d\'utilisation', [
+    'Les modèles publiés ici sont **gratuits**. Tu peux :',
+    '✅ les utiliser dans tes projets, même commerciaux',
+    '✅ les modifier comme tu veux',
+    '',
+    'Tu ne peux pas :',
+    '❌ les revendre ou les redistribuer tels quels',
+    '❌ dire que tu les as créés',
+    '',
+    'Un crédit « Neovv » est apprécié mais pas obligatoire. Pour une version sur mesure, passe par le salon des commandes.',
+  ]) },
+  collabs: { name: '📌 Comment proposer une collab', message: pin('📌 Proposer une collab', [
+    'Un post par projet. Mets le bon tag (**Je cherche** ou **Je propose**, **Rémunéré** ou **Bénévole**).',
+    '',
+    '**Modèle**',
+    '**Projet :** de quoi il s\'agit',
+    '**Je cherche :** scripteur, builder, graphiste…',
+    '**Rémunération :** € / Robux / pourcentage / bénévole',
+    '**Avancement :** idée, en cours, presque fini',
+    '**Contact :** réponds au post ou en MP',
+    '',
+    'Pas d\'arnaque : rien n\'est payé d\'avance sans garantie. Un doute ? Ouvre un ticket signalement.',
+  ]) },
+  cours: { name: '📌 Partager un cours', message: pin('📌 Partager un cours', [
+    'Un tutoriel, une astuce, une ressource utile ? Crée un post avec le bon tag (langage et niveau).',
+    '',
+    '• explique clairement, avec des exemples ou des captures',
+    '• cite tes sources si ce n\'est pas de toi',
+    '• pas de pub déguisée ni de contenu piraté',
+  ]) },
+  creations: { name: '📌 Partage tes créations', message: pin('📌 Partager tes créations', [
+    'Montre ce que tu fais : maps, GUI, scripts, modèles 3D, logos, montages…',
+    '',
+    '• un post par création, avec des images ou une vidéo',
+    '• dis ce que tu veux comme retour',
+    '• les retours restent constructifs et respectueux',
+  ]) },
+  entraide: { name: '📌 Bien poser sa question', message: pin('📌 Bien poser sa question', [
+    '1. Un titre clair : « Mon DataStore ne sauvegarde pas » plutôt que « aide svp »',
+    '2. Ce que tu veux faire et ce qui se passe à la place',
+    '3. Le code ou une capture de l\'erreur',
+    '4. Ce que tu as déjà essayé',
+    '',
+    'Quand c\'est réglé, ajoute le tag **Résolu**.',
+  ]) },
+  offres: { name: '📌 Règles des offres', message: pin('📌 Règles des offres', [
+    'Un post par offre, avec le bon tag (**Recrutement** ou **Je cherche du travail**).',
+    '',
+    '**Modèle**',
+    '**Poste / compétences :**',
+    '**Projet :**',
+    '**Rémunération :** € ou Robux, montant ou fourchette',
+    '**Délai :**',
+    '**Contact :**',
+    '',
+    'Neovv n\'intervient pas dans les accords entre membres. Pour travailler avec Neovv, passe par le salon des commandes.',
+  ]) },
 };
 
 export const WELCOME_SCREEN = (c) => ({
@@ -244,13 +308,14 @@ export const GUILD_DESCRIPTION = 'Développement Roblox, Discord, web et graphis
 
 // Questions de l'écran d'accueil. ctx.roles = ids des rôles, ctx.ch = ids des salons
 export function onboardingPrompts(ctx) {
-  const r = ctx.roles;
-  const opt = (key) => { const d = ROLES.find((x) => x.key === key); return { title: d.label, description: d.desc, emoji_name: d.emoji, role_ids: [r[key]], channel_ids: [] }; };
+  const r = ctx.roles, c = ctx.ch;
+  const opt = (d) => ({ title: d.label, description: d.desc, emoji_name: d.emoji, role_ids: [r[d.key]].filter(Boolean), channel_ids: [c[d.ch]].filter(Boolean) });
+  const group = (g) => ROLES.filter((d) => d.group === g).map(opt);
   return [
+    { type: 0, title: 'Prends tes notifs', single_select: false, required: false, in_onboarding: true, options: group('notif') },
+    { type: 0, title: 'Quel est ton métier ?', single_select: false, required: false, in_onboarding: true, options: group('metier') },
     { type: 0, title: '📖 Règlement', single_select: true, required: true, in_onboarding: true, options: [
-      { title: 'J\'ai lu et j\'accepte le règlement', description: 'Obligatoire pour rejoindre le serveur', emoji_name: '✅', role_ids: [r.member], channel_ids: [ctx.ch.reglement].filter(Boolean) },
+      { title: 'J\'ai lu et j\'accepte le règlement', description: 'Obligatoire pour rejoindre le serveur', emoji_name: '✅', role_ids: [r.member].filter(Boolean), channel_ids: [c.reglement].filter(Boolean) },
     ] },
-    { type: 0, title: 'Prends tes notifs', single_select: false, required: false, in_onboarding: true, options: ['n_annonces', 'n_free', 'n_dispo', 'n_giveaway'].map(opt) },
-    { type: 0, title: 'Qu\'est-ce qui t\'intéresse ?', single_select: false, required: false, in_onboarding: true, options: ['i_roblox', 'i_discord', 'i_web', 'i_design'].map(opt) },
   ];
 }
