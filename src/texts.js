@@ -304,6 +304,51 @@ export const WELCOME_SCREEN = (c) => ({
   ].filter((x) => x.channel_id),
 });
 
+// Animation des messages d'arrivée et de départ (hébergée sur le dépôt GitHub du bot)
+export const WELCOME_GIF = 'https://raw.githubusercontent.com/neovvdev/neovv-bot/main/assets/bienvenue.gif';
+const avatarOf = (u) => (u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : `https://cdn.discordapp.com/embed/avatars/${(BigInt(u.id) >> 22n) % 6n}.png`);
+const nth = (n) => (n === 1 ? '1ᵉʳ' : `${n}ᵉ`);
+
+export function welcomeMessage(u, count, c) {
+  return {
+    content: `Bienvenue <@${u.id}> ! 👋`,
+    allowed_mentions: { users: [u.id] },
+    embeds: [{
+      color: BRAND,
+      author: { name: u.global_name || u.username, icon_url: avatarOf(u) },
+      title: 'Bienvenue sur le serveur de Neovv !',
+      description: [
+        count ? `Tu es notre **${nth(count)} membre**, merci d'être là.` : 'Merci d\'être là.',
+        '',
+        `📖 Le règlement : ${ch(c.reglement)}`,
+        `🎭 Tes notifs et ton métier : ${ch(c.roles)}`,
+        `🙌 Présente-toi : ${ch(c.presentations)}`,
+        `🛒 Commander : ${ch(c.commander)}`,
+      ].join('\n'),
+      thumbnail: { url: avatarOf(u) },
+      image: { url: WELCOME_GIF },
+      footer: FOOT,
+      timestamp: new Date().toISOString(),
+    }],
+  };
+}
+
+export function goodbyeMessage(u, count) {
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      color: 0x6b7280,
+      author: { name: u.global_name || u.username, icon_url: avatarOf(u) },
+      title: 'Au revoir 👋',
+      description: `**${u.global_name || u.username}** a quitté le serveur.${count ? ` Nous sommes maintenant **${count}**.` : ''}\nÀ bientôt peut-être !`,
+      thumbnail: { url: avatarOf(u) },
+      image: { url: WELCOME_GIF },
+      footer: FOOT,
+      timestamp: new Date().toISOString(),
+    }],
+  };
+}
+
 export const GUILD_DESCRIPTION = 'Développement Roblox, Discord, web et graphisme par Neovv.';
 
 // Questions de l'écran d'accueil. ctx.roles = ids des rôles, ctx.ch = ids des salons
