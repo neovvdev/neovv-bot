@@ -1,7 +1,7 @@
 // Bot Neovv — Cloudflare Worker (interactions HTTP, sans connexion permanente).
 import { api, editOriginal, followup, verifySignature, norm, Budget, BudgetError } from './discord.js';
-import { ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND } from './layout.js';
-import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION } from './texts.js';
+import { ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND, ONBOARDING_DEFAULTS } from './layout.js';
+import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION, onboardingPrompts } from './texts.js';
 import { ICON_PNG } from './assets.js';
 
 const EPH = 64; // message visible uniquement par la personne
@@ -472,7 +472,15 @@ async function stepCommunity({ env, gid, cfg, b }) {
   });
   await api(env, b, 'PATCH', `/guilds/${gid}/channels`, order).catch((e) => notes.push(`⚠️ Ordre des salons non appliqué (${e.status}).`));
 
-  if (community) await api(env, b, 'PATCH', `/guilds/${gid}/welcome-screen`, WELCOME_SCREEN(cfg.ch)).catch((e) => notes.push(`⚠️ Écran d'accueil non appliqué (${e.status}).`));
+  if (community) {
+    await api(env, b, 'PATCH', `/guilds/${gid}/welcome-screen`, WELCOME_SCREEN(cfg.ch)).catch((e) => notes.push(`⚠️ Écran de bienvenue non appliqué (${e.status}).`));
+    // Écran « Personnalisons ton expérience » : règlement obligatoire, notifs, centres d'intérêt
+    let n = BigInt(Date.now() - 1420070400000) << 22n;
+    const sid = () => String(n++);
+    const prompts = onboardingPrompts({ roles: cfg.roles, ch: cfg.ch }).map((p) => ({ id: sid(), ...p, options: p.options.map((o) => ({ id: sid(), ...o })) }));
+    await api(env, b, 'PUT', `/guilds/${gid}/onboarding`, { prompts, default_channel_ids: ONBOARDING_DEFAULTS.map((k) => cfg.ch[k]).filter(Boolean), enabled: true, mode: 0 }, { reason: 'Setup Neovv' })
+      .catch((e) => notes.push(`⚠️ Questions d'arrivée non appliquées (${e.status} ${JSON.stringify(e.data || '').slice(0, 160)}).`));
+  }
 
   // AutoMod natif de Discord
   const rules = (await api(env, b, 'GET', `/guilds/${gid}/auto-moderation/rules`).catch(() => [])) || [];
