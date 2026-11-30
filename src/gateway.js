@@ -17,13 +17,16 @@ export class Gateway {
     this.lastAck = 0;
     this.ready = false;
     this.lastClose = null;
+    this.log = [];
   }
+
+  note(x) { this.log.push(`${new Date().toISOString().slice(11, 19)} ${x}`); this.log = this.log.slice(-12); }
 
   // Appelé par le Worker (cron ou /gateway) : vérifie la connexion
   async fetch() {
     await this.ensure();
     await this.arm(TICK);
-    return Response.json({ connected: !!this.ws, ready: this.ready, lastClose: this.lastClose, pending: ((await this.state.storage.get('queue')) || []).length });
+    return Response.json({ connected: !!this.ws, ready: this.ready, lastClose: this.lastClose, log: this.log, pending: ((await this.state.storage.get('queue')) || []).length });
   }
 
   // Réveil périodique : traite les arrivées/départs en attente et garde la connexion
@@ -48,9 +51,11 @@ export class Gateway {
     ws.accept();
     this.ws = ws;
     this.lastAck = Date.now();
-    ws.addEventListener('message', (e) => this.onMessage(e.data).catch((err) => console.log('gateway message', err.message)));
+    ws.addEventListener('message', (e) => this.onMessage(e.data).catch((err) => this.note(`erreur ${err.message}`)));
+    this.note(`ouverture (${res.status})`);
     ws.addEventListener('close', (e) => {
       this.lastClose = `${e.code} ${e.reason || ''}`.trim();
+      this.note(`fermée ${this.lastClose}`);
       console.log('gateway close', this.lastClose);
       if (this.ws === ws) this.close();
     });
@@ -69,6 +74,7 @@ export class Gateway {
 
   async onMessage(raw) {
     const m = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
+    this.note(`op ${m.op}${m.t ? ' ' + m.t : ''}`);
     if (m.s != null) this.seq = m.s;
     switch (m.op) {
       case 10: { // Hello
