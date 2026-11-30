@@ -31,11 +31,11 @@ export function panels(ctx) {
           '',
           'Le staff peut avertir, rendre muet, exclure ou bannir en cas de non-respect.',
           '',
-          '**Clique sur le bouton ci-dessous pour accepter le règlement et accéder au serveur.**',
+          'En rejoignant le serveur, tu as accepté ce règlement.',
         ].join('\n'),
         footer: FOOT,
       }],
-      components: [row({ type: 2, style: 3, label: 'J\'accepte le règlement', custom_id: 'verify:accept', emoji: { name: '✅' } })],
+      components: [],
     },
 
     infos: {
@@ -241,3 +241,16 @@ export const WELCOME_SCREEN = (c) => ({
 });
 
 export const GUILD_DESCRIPTION = 'Développement Roblox, Discord, web et graphisme par Neovv.';
+
+// Questions de l'écran d'accueil. ctx.roles = ids des rôles, ctx.ch = ids des salons
+export function onboardingPrompts(ctx) {
+  const r = ctx.roles;
+  const opt = (key) => { const d = ROLES.find((x) => x.key === key); return { title: d.label, description: d.desc, emoji_name: d.emoji, role_ids: [r[key]], channel_ids: [] }; };
+  return [
+    { type: 0, title: '📖 Règlement', single_select: true, required: true, in_onboarding: true, options: [
+      { title: 'J\'ai lu et j\'accepte le règlement', description: 'Obligatoire pour rejoindre le serveur', emoji_name: '✅', role_ids: [r.member], channel_ids: [ctx.ch.reglement].filter(Boolean) },
+    ] },
+    { type: 0, title: 'Prends tes notifs', single_select: false, required: false, in_onboarding: true, options: ['n_annonces', 'n_free', 'n_dispo', 'n_giveaway'].map(opt) },
+    { type: 0, title: 'Qu\'est-ce qui t\'intéresse ?', single_select: false, required: false, in_onboarding: true, options: ['i_roblox', 'i_discord', 'i_web', 'i_design'].map(opt) },
+  ];
+}
