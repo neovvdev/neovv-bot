@@ -464,13 +464,15 @@ async function stepCommunity({ env, gid, cfg, b }) {
     }
   }
 
-  // Ordre des catégories et des salons
-  const order = [];
-  CATEGORIES.forEach((cat, k) => {
-    order.push({ id: cfg.ch[cat.key], position: k });
-    cat.channels.forEach((ch, n) => cfg.ch[ch.key] && order.push({ id: cfg.ch[ch.key], position: n, parent_id: cfg.ch[cat.key] }));
-  });
-  await api(env, b, 'PATCH', `/guilds/${gid}/channels`, order).catch((e) => notes.push(`⚠️ Ordre des salons non appliqué (${e.status}).`));
+  // Ordre des catégories, puis des salons dans chaque catégorie
+  let posErr = null;
+  const catOrder = CATEGORIES.map((cat, k) => ({ id: cfg.ch[cat.key], position: k })).filter((o) => o.id);
+  await api(env, b, 'PATCH', `/guilds/${gid}/channels`, catOrder).catch((e) => { posErr = e; });
+  for (const cat of CATEGORIES) {
+    const kids = cat.channels.map((ch, n) => ({ id: cfg.ch[ch.key], position: n })).filter((o) => o.id);
+    if (kids.length > 1) await api(env, b, 'PATCH', `/guilds/${gid}/channels`, kids).catch((e) => { posErr = e; });
+  }
+  if (posErr) notes.push(`⚠️ Ordre des salons non appliqué (${posErr.status} ${JSON.stringify(posErr.data || '').slice(0, 160)}).`);
 
   if (community) {
     await api(env, b, 'PATCH', `/guilds/${gid}/welcome-screen`, WELCOME_SCREEN(cfg.ch)).catch((e) => notes.push(`⚠️ Écran de bienvenue non appliqué (${e.status}).`));
