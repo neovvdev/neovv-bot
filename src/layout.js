@@ -33,15 +33,25 @@ export const ROLES = [
   { key: 'partner', name: '🤝 Partenaire', color: 0xa78bfa, hoist: true, perms: MEMBER_BASE },
   { key: 'client', name: '💎 Client', color: 0x34d399, hoist: true, perms: MEMBER_BASE },
   { key: 'member', name: '✅ Membre', color: 0x9ca3af, hoist: false, perms: MEMBER_BASE },
-  { key: 'n_annonces', name: '🔔 Annonces', color: 0, group: 'notif', label: 'Annonces', desc: 'Nouveautés et infos importantes', emoji: '🔔' },
-  { key: 'n_free', name: '🎁 Free', color: 0, group: 'notif', label: 'Free Neovv', desc: 'Nouveaux modèles gratuits', emoji: '🎁' },
-  { key: 'n_dispo', name: '📢 Dispos', color: 0, group: 'notif', label: 'Disponibilités', desc: 'Quand des places de commande se libèrent', emoji: '📢' },
-  { key: 'n_giveaway', name: '🎉 Giveaways', color: 0, group: 'notif', label: 'Giveaways', desc: 'Les concours et cadeaux', emoji: '🎉' },
-  { key: 'i_roblox', name: '🎮 Roblox', color: 0, group: 'interest', label: 'Roblox', desc: 'Scripts, systèmes, interfaces, maps', emoji: '🎮' },
-  { key: 'i_discord', name: '🤖 Discord', color: 0, group: 'interest', label: 'Discord', desc: 'Bots et serveurs', emoji: '🤖' },
-  { key: 'i_web', name: '🌐 Web', color: 0, group: 'interest', label: 'Web', desc: 'Sites et portfolios', emoji: '🌐' },
-  { key: 'i_design', name: '🎨 Graphisme', color: 0, group: 'interest', label: 'Graphisme', desc: 'Logos, bannières, montage, motion', emoji: '🎨' },
+  // Notifications (question « Prends tes notifs »)
+  { key: 'n_annonces', name: '🔔 Annonces', group: 'notif', label: 'Annonces', desc: 'Les nouveautés importantes', emoji: '🔔', ch: 'annonces' },
+  { key: 'n_maj', name: '🚧 Mises à jour', group: 'notif', label: 'Mises à jour', desc: 'Les changements du serveur et des services', emoji: '🚧', ch: 'maj' },
+  { key: 'n_giveaway', name: '🎉 Giveaways', group: 'notif', label: 'Giveaways', desc: 'Les concours et cadeaux', emoji: '🎉', ch: 'giveaways' },
+  { key: 'n_events', name: '🎮 Events', group: 'notif', label: 'Events', desc: 'Lives, concours de création, game jams', emoji: '🎮', ch: 'events' },
+  { key: 'n_free', name: '🎁 Free', group: 'notif', label: 'Free Neovv', desc: 'Les nouveaux modèles gratuits', emoji: '🎁', ch: 'free' },
+  { key: 'n_dispo', name: '📢 Dispos', group: 'notif', label: 'Disponibilités', desc: 'Quand des places de commande se libèrent', emoji: '📢', ch: 'commander' },
+  // Métiers (question « Quel est ton métier ? »), chacun ouvre son salon
+  { key: 'm_scripteur', name: '💻 Scripteur', group: 'metier', label: 'Scripteur', desc: 'Luau, systèmes de jeu', emoji: '💻', ch: 'j_scripteurs' },
+  { key: 'm_builder', name: '🏗️ Builder', group: 'metier', label: 'Builder', desc: 'Maps et décors', emoji: '🏗️', ch: 'j_builders' },
+  { key: 'm_modeleur', name: '🧊 Modeleur 3D', group: 'metier', label: 'Modeleur 3D', desc: 'Blender, meshes, props', emoji: '🧊', ch: 'j_modeleurs' },
+  { key: 'm_ui', name: '🖼️ UI Designer', group: 'metier', label: 'UI Designer', desc: 'Interfaces et icônes', emoji: '🖼️', ch: 'j_ui' },
+  { key: 'm_graphiste', name: '🎨 Graphiste', group: 'metier', label: 'Graphiste', desc: 'Logos, miniatures, bannières', emoji: '🎨', ch: 'j_graphistes' },
+  { key: 'm_monteur', name: '🎬 Monteur', group: 'metier', label: 'Monteur / Motion', desc: 'Montage vidéo et motion design', emoji: '🎬', ch: 'j_monteurs' },
+  { key: 'm_web', name: '🌐 Dev Web', group: 'metier', label: 'Développeur web', desc: 'Sites et applications', emoji: '🌐', ch: 'j_web' },
+  { key: 'm_discord', name: '🤖 Dev Discord', group: 'metier', label: 'Développeur Discord', desc: 'Bots et serveurs', emoji: '🤖', ch: 'j_discord' },
 ];
+// Anciens rôles supprimés par /setup s'ils existent encore
+export const OLD_ROLES = ['i_roblox', 'i_discord', 'i_web', 'i_design'];
 
 // Préréglages de permissions par salon. "everyone" = @everyone.
 // allow/deny en BigInt ; résolus en ids au moment du /setup.
@@ -74,6 +84,11 @@ export const PRESETS = {
     { who: 'everyone', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS), deny: sum(P.SEND, P.SEND_IN_THREADS) },
     { who: 'staff', allow: sum(P.VIEW, P.SEND, P.SEND_IN_THREADS, P.MANAGE_THREADS, P.MANAGE_MESSAGES) },
   ],
+  // forum ouvert : tout le monde peut créer un post et répondre
+  forum_open: [
+    { who: 'everyone', allow: sum(P.VIEW, P.SEND, P.SEND_IN_THREADS, P.HISTORY, P.ADD_REACTIONS, P.ATTACH, P.EMBED_LINKS) },
+    { who: 'staff', allow: sum(P.VIEW, P.SEND, P.SEND_IN_THREADS, P.MANAGE_THREADS, P.MANAGE_MESSAGES) },
+  ],
   members_voice: [
     { who: 'everyone', allow: sum(P.VIEW, P.CONNECT, P.SPEAK, P.STREAM, P.VAD) },
     { who: 'staff', allow: sum(P.VIEW, P.CONNECT, P.SPEAK, P.MUTE, P.MOVE) },
@@ -104,11 +119,16 @@ export const T = { TEXT: 0, VOICE: 2, CATEGORY: 4, ANNOUNCE: 5, FORUM: 15 };
 // "community: true" = nécessite le mode Communauté (créé après son activation)
 export const CATEGORIES = [
   { key: 'c_infos', name: '➜ Infos', preset: 'public_ro', channels: [
-    { key: 'annonces', name: '📢・annonces', type: T.ANNOUNCE, community: true, preset: 'public_react', topic: 'Les annonces officielles de Neovv.' },
     { key: 'bienvenue', name: '👋・bienvenue', preset: 'public_react', topic: 'Les nouveaux arrivants.' },
-    { key: 'reglement', name: '📖・règlement', preset: 'public_ro', topic: 'À lire et accepter pour accéder au serveur.' },
+    { key: 'reglement', name: '📖・règlement', preset: 'public_ro', topic: 'Les règles du serveur.' },
     { key: 'infos', name: 'ℹ️・infos', preset: 'public_ro', topic: 'Qui je suis, ce que je fais, les liens utiles.' },
-    { key: 'roles', name: '🎭・rôles', preset: 'public_ro', topic: 'Choisis tes notifications et tes centres d\'intérêt.' },
+    { key: 'roles', name: '🎭・rôles', preset: 'public_ro', topic: 'Choisis tes notifications et ton métier.' },
+  ] },
+  { key: 'c_annonces', name: '➜ Annonces', preset: 'public_ro', channels: [
+    { key: 'annonces', name: '📢・annonces', type: T.ANNOUNCE, community: true, preset: 'public_react', topic: 'Les annonces officielles de Neovv.' },
+    { key: 'maj', name: '🚧・mises-à-jour', type: T.ANNOUNCE, community: true, preset: 'public_react', topic: 'Les changements du serveur, des services et des modèles.' },
+    { key: 'giveaways', name: '🎉・giveaways', preset: 'public_react', topic: 'Les concours et cadeaux.' },
+    { key: 'events', name: '🎮・events', preset: 'public_react', topic: 'Lives, concours de création, game jams.' },
   ] },
   { key: 'c_services', name: '➜ Services', preset: 'members_ro', channels: [
     { key: 'services', name: '💼・services', preset: 'members_ro', topic: 'Ce que je propose, les tarifs et le déroulement.' },
@@ -126,9 +146,26 @@ export const CATEGORIES = [
     { key: 'free', name: '🎁・free-neovv', type: T.FORUM, community: true, preset: 'forum_reply', topic: 'Des modèles gratuits à utiliser librement. Lis les conditions dans le post épinglé.', tags: ['GUI', 'Script', 'Bot Discord', 'Site web', 'Graphisme'] },
     { key: 'demandes_free', name: '🙋・demandes-free', preset: 'members', slowmode: 3600, topic: 'Une idée de modèle gratuit ? Propose-la ici (1 message par heure).' },
   ] },
+  { key: 'c_forums', name: '➜ Forums', preset: 'members', channels: [
+    { key: 'collabs', name: '🤝・collabs', type: T.FORUM, community: true, preset: 'forum_open', topic: 'Trouve des partenaires pour tes projets ou propose les tiens. Lis le post épinglé avant de publier.', tags: ['Je cherche', 'Je propose', 'Rémunéré', 'Bénévole', 'Roblox', 'Discord', 'Web'] },
+    { key: 'cours', name: '📚・cours', type: T.FORUM, community: true, preset: 'forum_open', topic: 'Tutoriels, astuces et ressources pour progresser.', tags: ['Luau', 'Discord.js', 'Web', 'Blender', 'Graphisme', 'Débutant', 'Avancé'] },
+    { key: 'creations', name: '🎨・créations', type: T.FORUM, community: true, preset: 'forum_open', topic: 'Montre ce que tu fais et reçois des retours.', tags: ['Roblox', 'GUI', '3D', 'Script', 'Graphisme', 'Web', 'Montage'] },
+    { key: 'entraide', name: '🆘・entraide', type: T.FORUM, community: true, preset: 'forum_open', topic: 'Une question, un bug ? La communauté t\'aide.', tags: ['Luau', 'Discord', 'Web', '3D', 'Graphisme', 'Résolu'] },
+    { key: 'offres', name: '💼・offres', type: T.FORUM, community: true, preset: 'forum_open', topic: 'Offres de missions et recherches de travail. Paiements à tes risques : vérifie toujours avant.', tags: ['Recrutement', 'Je cherche du travail', 'Rémunéré', 'Robux', 'Euros'] },
+  ] },
+  { key: 'c_metiers', name: '➜ Métiers', preset: 'members', channels: [
+    { key: 'j_scripteurs', name: '💻・scripteurs', preset: 'members', topic: 'Luau, systèmes de jeu, optimisation.' },
+    { key: 'j_builders', name: '🏗️・builders', preset: 'members', topic: 'Maps, décors, level design.' },
+    { key: 'j_modeleurs', name: '🧊・modeleurs-3d', preset: 'members', topic: 'Blender, meshes, props, rigging.' },
+    { key: 'j_ui', name: '🖼️・ui-designers', preset: 'members', topic: 'Interfaces, icônes, UX.' },
+    { key: 'j_graphistes', name: '🎨・graphistes', preset: 'members', topic: 'Logos, miniatures, bannières.' },
+    { key: 'j_monteurs', name: '🎬・monteurs', preset: 'members', topic: 'Montage vidéo et motion design.' },
+    { key: 'j_web', name: '🌐・dev-web', preset: 'members', topic: 'Sites, front, back.' },
+    { key: 'j_discord', name: '🤖・dev-discord', preset: 'members', topic: 'Bots et serveurs Discord.' },
+  ] },
   { key: 'c_communaute', name: '➜ Communauté', preset: 'members', channels: [
     { key: 'general', name: '💬・général', preset: 'members', topic: 'Discussion générale.' },
-    { key: 'creations', name: '🎨・vos-créations', preset: 'members', slowmode: 30, topic: 'Partage tes projets et tes créations.' },
+    { key: 'presentations', name: '🙌・présentations', preset: 'members', slowmode: 300, topic: 'Présente-toi : ton pseudo, ce que tu fais, ce que tu cherches.' },
     { key: 'bots', name: '🤖・commandes-bots', preset: 'members', topic: 'Les commandes des bots, c\'est ici.' },
     { key: 'suggestions', name: '💡・suggestions', preset: 'members', slowmode: 60, topic: 'Une idée pour le serveur ou les services ? Dis-le ici.' },
     { key: 'vocal', name: '🔊 Vocal', type: T.VOICE, preset: 'members_voice' },
@@ -197,6 +234,8 @@ export const AUTOMOD = [
   { name: 'Neovv · Pub et invitations', trigger_type: 1, trigger_metadata: { keyword_filter: ['*discord.gg/*', '*discord.com/invite/*', '*discordapp.com/invite/*'] }, actions: ['block', 'alert'] },
 ];
 
-// Écran d'accueil de Discord (Onboarding) : questions posées à l'arrivée
-export const ONBOARDING_DEFAULTS = ['annonces', 'bienvenue', 'reglement', 'infos', 'roles', 'services', 'realisations', 'avis', 'faq',
-  'commander', 'portfolio', 'free', 'demandes_free', 'general', 'creations', 'bots', 'suggestions', 'support', 'vocal', 'chill'];
+// Écran d'accueil de Discord (Onboarding) : salons affichés à tous par défaut.
+// Les salons métiers s'ajoutent selon les réponses à la question « Quel est ton métier ? »
+export const ONBOARDING_DEFAULTS = ['bienvenue', 'reglement', 'infos', 'roles', 'annonces', 'maj', 'giveaways', 'events',
+  'services', 'realisations', 'avis', 'faq', 'commander', 'portfolio', 'free', 'demandes_free',
+  'collabs', 'cours', 'creations', 'entraide', 'offres', 'general', 'presentations', 'bots', 'suggestions', 'support', 'vocal', 'chill'];
