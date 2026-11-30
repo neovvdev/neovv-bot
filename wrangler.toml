@@ -1,0 +1,15 @@
+# Bot Discord Neovv — Cloudflare Worker (gratuit)
+name = "neovv-bot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Les variables DISCORD_APP_ID et DISCORD_PUBLIC_KEY et le secret DISCORD_TOKEN
+# se règlent dans le tableau de bord Cloudflare : on ne les écrase pas au déploiement.
+keep_vars = true
+
+# Stockage de la configuration du serveur (créé automatiquement au premier déploiement)
+[[kv_namespaces]]
+binding = "NEOVV_KV"
+
+[observability]
+enabled = true

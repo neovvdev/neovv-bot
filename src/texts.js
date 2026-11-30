@@ -1,0 +1,243 @@
+// Messages fixes postés par /setup (règlement, infos, panneaux…)
+import { BRAND, SITE, OWNER_TAG, ROLES, TICKETS } from './layout.js';
+
+const FOOT = { text: 'Neovv · neovvdev.github.io' };
+const ch = (id) => (id ? `<#${id}>` : '#salon');
+const link = (label, url, emoji) => ({ type: 2, style: 5, label, url, ...(emoji ? { emoji: { name: emoji } } : {}) });
+const row = (...components) => ({ type: 1, components });
+
+// ctx = { guildId, ch: {key: id}, roles: {key: id} }
+export function panels(ctx) {
+  const c = ctx.ch;
+  const go = (key) => `https://discord.com/channels/${ctx.guildId}/${c[key]}`;
+  const opts = (group) => ROLES.filter((r) => r.group === group).map((r) => ({ label: r.label, value: r.key, description: r.desc, emoji: { name: r.emoji } }));
+
+  return {
+    reglement: {
+      embeds: [{
+        color: BRAND,
+        title: '📖 Règlement du serveur',
+        description: [
+          'Bienvenue sur le serveur de **Neovv**. Pour garder un endroit agréable et professionnel, merci de respecter ces règles.',
+          '',
+          '**1. Respect** — Pas d\'insultes, de harcèlement, de discrimination ni de propos haineux.',
+          '**2. Pas de spam** — Pas de flood, de messages répétés ni de mentions abusives.',
+          '**3. Pas de pub** — Aucune publicité ni invitation vers d\'autres serveurs sans accord (voir les partenariats dans ' + ch(c.support) + ').',
+          '**4. Contenu correct** — Aucun contenu choquant, NSFW, illégal ou piraté.',
+          '**5. Les bons salons** — Chaque salon a son rôle : commandes dans ' + ch(c.commander) + ', aide dans ' + ch(c.support) + '.',
+          '**6. Pas de MP non sollicités** — Ne démarche pas les membres en privé.',
+          '**7. Arnaques** — Les paiements se font uniquement avec Neovv, dans un ticket. Neovv ne te demandera jamais tes identifiants.',
+          '**8. Discord** — Les [Conditions d\'utilisation](https://discord.com/terms) et les [Règles de la communauté](https://discord.com/guidelines) de Discord s\'appliquent.',
+          '',
+          'Le staff peut avertir, rendre muet, exclure ou bannir en cas de non-respect.',
+          '',
+          '**Clique sur le bouton ci-dessous pour accepter le règlement et accéder au serveur.**',
+        ].join('\n'),
+        footer: FOOT,
+      }],
+      components: [row({ type: 2, style: 3, label: 'J\'accepte le règlement', custom_id: 'verify:accept', emoji: { name: '✅' } })],
+    },
+
+    infos: {
+      embeds: [{
+        color: BRAND,
+        title: 'ℹ️ Neovv',
+        description: [
+          'Développeur freelance : **Roblox**, **Discord**, **sites web** et **graphisme**.',
+          '',
+          '🎮 Scripts et systèmes Roblox (Luau), interfaces, maps',
+          '🤖 Bots et serveurs Discord sur mesure',
+          '🌐 Sites vitrines et portfolios',
+          '🎨 Logos, bannières, motion design et montage',
+          '',
+          '**Par où commencer ?**',
+          `• Les services et le déroulement : ${ch(c.services)}`,
+          `• Passer commande ou demander un devis : ${ch(c.commander)}`,
+          `• Faire créer ton portfolio : ${ch(c.portfolio)}`,
+          `• Les modèles gratuits : ${ch(c.free)}`,
+          `• Une question : ${ch(c.support)}`,
+          '',
+          `Discord : **${OWNER_TAG}**`,
+        ].join('\n'),
+        image: { url: 'https://raw.githubusercontent.com/neovvdev/neovv-bot/main/assets/banniere-serveur.png' },
+        footer: FOOT,
+      }],
+      components: [row(link('Portfolio', SITE, '🌐'), link('Commander', go('commander'), '🛒'))],
+    },
+
+    roles: {
+      embeds: [{
+        color: BRAND,
+        title: '🎭 Tes rôles',
+        description: 'Choisis les notifications que tu veux recevoir et ce qui t\'intéresse. Tu peux changer quand tu veux : sélectionne ou désélectionne, puis valide.',
+        footer: FOOT,
+      }],
+      components: [
+        row({ type: 3, custom_id: 'roles:notif', placeholder: '🔔 Notifications', min_values: 0, max_values: opts('notif').length, options: opts('notif') }),
+        row({ type: 3, custom_id: 'roles:interest', placeholder: '✨ Centres d\'intérêt', min_values: 0, max_values: opts('interest').length, options: opts('interest') }),
+      ],
+    },
+
+    services: {
+      embeds: [{
+        color: BRAND,
+        title: '💼 Services',
+        description: [
+          '**🎮 Roblox** — systèmes en Luau (combat, inventaire, boutique, sauvegardes…), interfaces PC et mobile, maps.',
+          '**🤖 Discord** — bots sur mesure (tickets, modération, économie, commandes slash…) et serveurs complets.',
+          '**🌐 Web** — sites vitrines et portfolios rapides, adaptés au mobile.',
+          '**🎨 Graphisme** — logos, bannières, miniatures, intros animées, montage vidéo.',
+        ].join('\n'),
+        fields: [
+          { name: '💰 Tarifs', value: 'Sur devis, selon la taille du projet. Le devis est **gratuit** et sans engagement.' },
+          { name: '💳 Paiement', value: '**40 % d\'acompte** au démarrage, le reste à la livraison.' },
+          { name: '📦 Déroulement', value: `1. Tu envoies ta demande dans ${ch(c.commander)}\n2. Je te réponds avec un prix et un délai\n3. Acompte, puis je commence\n4. Livraison, paiement du reste, et le rôle 💎 Client` },
+        ],
+        footer: FOOT,
+      }],
+      components: [row(link('Commander', go('commander'), '🛒'), link('Voir le portfolio', SITE, '🌐'))],
+    },
+
+    avis: {
+      embeds: [{
+        color: BRAND,
+        title: '⭐ Avis clients',
+        description: 'Tu as travaillé avec Neovv ? Laisse ton avis avec la commande **/avis**. Elle est réservée aux membres qui ont le rôle 💎 Client.',
+        footer: FOOT,
+      }],
+    },
+
+    faq: {
+      embeds: [{
+        color: BRAND,
+        title: '❓ Questions fréquentes',
+        fields: [
+          { name: 'Combien ça coûte ?', value: 'Chaque projet est sur devis. Demande-le gratuitement dans ' + ch(c.commander) + '.' },
+          { name: 'Comment je paie ?', value: '40 % d\'acompte au démarrage, le reste à la livraison. Le moyen de paiement se voit dans ton ticket.' },
+          { name: 'Combien de temps ça prend ?', value: 'Ça dépend du projet. Le délai est annoncé avant de commencer.' },
+          { name: 'Je peux demander des modifications ?', value: 'Oui, on en parle dans ton ticket pendant le projet.' },
+          { name: 'Les modèles gratuits, je peux les utiliser comment ?', value: 'Librement dans tes projets, sans les revendre. Les conditions sont dans ' + ch(c.free) + '.' },
+          { name: 'Tu parles anglais ?', value: 'Oui, français et anglais.' },
+        ],
+        footer: FOOT,
+      }],
+    },
+
+    commander: {
+      embeds: [{
+        color: BRAND,
+        title: '🛒 Commander',
+        description: [
+          'Choisis ce que tu veux faire. Un salon privé s\'ouvre entre toi et Neovv.',
+          '',
+          '🛒 **Passer commande** — ton projet est prêt, tu veux le lancer.',
+          '💬 **Demander un devis** — tu veux d\'abord connaître le prix, gratuitement.',
+          '',
+          'Paiement : 40 % d\'acompte au démarrage, le reste à la livraison.',
+        ].join('\n'),
+        footer: FOOT,
+      }],
+      components: [row(
+        { type: 2, style: 1, label: 'Passer commande', custom_id: 'ticket:commande', emoji: { name: '🛒' } },
+        { type: 2, style: 2, label: 'Demander un devis', custom_id: 'ticket:devis', emoji: { name: '💬' } },
+      )],
+    },
+
+    portfolio: {
+      embeds: [{
+        color: BRAND,
+        title: '🌐 Création de portfolio',
+        description: [
+          'Tu veux un portfolio en ligne pour montrer ton travail ? Je le crée pour toi : design sur mesure, adapté au mobile, mis en ligne gratuitement sur GitHub Pages.',
+          '',
+          '**Inclus**',
+          '• tes projets avec images et vidéos',
+          '• tes compétences, tes services et un moyen de te contacter',
+          '• un site rapide, à ton image',
+          '',
+          `Exemple : [neovvdev.github.io](${SITE})`,
+          '',
+          'Clique sur le bouton pour faire ta demande.',
+        ].join('\n'),
+        footer: FOOT,
+      }],
+      components: [row({ type: 2, style: 1, label: 'Demander mon portfolio', custom_id: 'ticket:portfolio', emoji: { name: '🌐' } }, link('Voir l\'exemple', SITE))],
+    },
+
+    espace_clients: {
+      embeds: [{
+        color: BRAND,
+        title: '💎 Espace clients',
+        description: 'Merci pour ta confiance ! Cet espace est réservé aux clients. Tu peux y discuter avec les autres clients, et laisser ton avis avec **/avis**.',
+        footer: FOOT,
+      }],
+    },
+
+    demandes_free: {
+      embeds: [{
+        color: BRAND,
+        title: '🙋 Demandes de modèles gratuits',
+        description: `Propose ici une idée de modèle gratuit (GUI, script, bot, template…). Les idées les plus demandées seront publiées dans ${ch(c.free)}. Un message par heure.`,
+        footer: FOOT,
+      }],
+    },
+
+    support: {
+      embeds: [{
+        color: BRAND,
+        title: '🎫 Support',
+        description: [
+          'Choisis le type de demande dans le menu. Un salon privé s\'ouvre avec le staff.',
+          '',
+          '❓ **Question** — une question avant ou pendant un projet',
+          '🛠️ **Problème** — un souci avec une commande ou un modèle',
+          '🤝 **Partenariat** — proposer un partenariat',
+          '🚨 **Signalement** — signaler un membre, en toute confidentialité',
+          '',
+          `Pour commander, c'est dans ${ch(c.commander)}.`,
+        ].join('\n'),
+        footer: FOOT,
+      }],
+      components: [row({ type: 3, custom_id: 'ticket:select', placeholder: 'Choisis le type de demande', options: ['question', 'probleme', 'partenariat', 'signalement'].map((k) => ({ label: TICKETS[k].label, value: k, emoji: { name: TICKETS[k].emoji } })) })],
+    },
+  };
+}
+
+// Premiers posts des forums
+export const FORUM_POSTS = {
+  free: {
+    name: '📌 Conditions d\'utilisation des Free Neovv',
+    tag: null,
+    message: {
+      embeds: [{
+        color: BRAND,
+        title: '📌 Conditions d\'utilisation',
+        description: [
+          'Les modèles publiés ici sont **gratuits**. Tu peux :',
+          '✅ les utiliser dans tes projets, même commerciaux',
+          '✅ les modifier comme tu veux',
+          '',
+          'Tu ne peux pas :',
+          '❌ les revendre ou les redistribuer tels quels',
+          '❌ dire que tu les as créés',
+          '',
+          'Un crédit « Neovv » est apprécié mais pas obligatoire. Pour une version sur mesure, passe par le salon des commandes.',
+        ].join('\n'),
+        footer: FOOT,
+      }],
+    },
+  },
+};
+
+export const WELCOME_SCREEN = (c) => ({
+  enabled: true,
+  description: 'Développement Roblox, Discord, web et graphisme.',
+  welcome_channels: [
+    { channel_id: c.reglement, description: 'Lis et accepte le règlement', emoji_name: '📖' },
+    { channel_id: c.infos, description: 'Découvre Neovv', emoji_name: 'ℹ️' },
+    { channel_id: c.commander, description: 'Passe commande ou demande un devis', emoji_name: '🛒' },
+    { channel_id: c.free, description: 'Les modèles gratuits', emoji_name: '🎁' },
+  ].filter((x) => x.channel_id),
+});
+
+export const GUILD_DESCRIPTION = 'Développement Roblox, Discord, web et graphisme par Neovv.';

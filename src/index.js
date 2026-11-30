@@ -1,0 +1,521 @@
+// Bot Neovv — Cloudflare Worker (interactions HTTP, sans connexion permanente).
+import { api, editOriginal, followup, verifySignature, norm, Budget, BudgetError } from './discord.js';
+import { ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND } from './layout.js';
+import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION } from './texts.js';
+import { ICON_PNG } from './assets.js';
+
+const EPH = 64; // message visible uniquement par la personne
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+const reply = (content, extra = {}) => json({ type: 4, data: { content, flags: EPH, allowed_mentions: { parse: [] }, ...extra } });
+const DEFER_EPH = () => json({ type: 5, data: { flags: EPH } });
+const DEFER_UPDATE = () => json({ type: 6 });
+const pad = (n) => String(n).padStart(4, '0');
+const has = (perms, bit) => (BigInt(perms || 0) & bit) === bit;
+
+// ---------- commandes slash ----------
+const COMMANDS = [
+  { name: 'setup', description: 'Construit ou met à jour le serveur Neovv', default_member_permissions: String(P.ADMIN), contexts: [0] },
+  { name: 'avis', description: 'Laisser un avis (réservé aux clients)', contexts: [0] },
+  { name: 'client', description: 'Donner le rôle Client à un membre', default_member_permissions: String(P.TIMEOUT), contexts: [0],
+    options: [{ type: 6, name: 'membre', description: 'Le membre', required: true }] },
+  { name: 'fermer', description: 'Fermer le ticket actuel', contexts: [0] },
+  { name: 'ajouter', description: 'Ajouter un membre au ticket actuel', default_member_permissions: String(P.TIMEOUT), contexts: [0],
+    options: [{ type: 6, name: 'membre', description: 'Le membre à ajouter', required: true }] },
+];
+
+async function registerCommands(env) {
+  await api(env, null, 'PUT', `/applications/${env.DISCORD_APP_ID}/commands`, COMMANDS);
+}
+
+// ---------- configuration enregistrée (Cloudflare KV) ----------
+async function loadCfg(env, gid) {
+  const raw = env.NEOVV_KV ? await env.NEOVV_KV.get(`cfg:${gid}`) : null;
+  const cfg = raw ? JSON.parse(raw) : {};
+  return { roles: {}, ch: {}, panels: {}, forum: {}, seq: 0, ...cfg };
+}
+async function saveCfg(env, gid, cfg) {
+  if (env.NEOVV_KV) await env.NEOVV_KV.put(`cfg:${gid}`, JSON.stringify(cfg));
+}
+
+function isStaff(member, cfg) {
+  if (!member) return false;
+  if (has(member.permissions, P.ADMIN) || has(member.permissions, P.MANAGE_GUILD)) return true;
+  return (member.roles || []).some((r) => r === cfg.roles.staff || r === cfg.roles.founder);
+}
+
+// ---------- point d'entrée ----------
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (request.method === 'GET' && url.pathname === '/') return new Response('Neovv bot en ligne.');
+    if (request.method !== 'POST' || url.pathname !== '/interactions') return new Response('Not found', { status: 404 });
+
+    const { ok, body } = await verifySignature(request, env.DISCORD_PUBLIC_KEY);
+    if (!ok) return new Response('Signature invalide', { status: 401 });
+    const i = JSON.parse(body);
+
+    if (i.type === 1) { // PING envoyé par Discord quand on enregistre l'adresse du bot
+      ctx.waitUntil(registerCommands(env).catch((e) => console.log('register', e.message)));
+      return json({ type: 1 });
+    }
+    if (!i.guild_id) return reply('Ce bot fonctionne uniquement sur un serveur.');
+
+    try {
+      if (i.type === 2) return await onCommand(i, env, ctx);
+      if (i.type === 3) return await onComponent(i, env, ctx);
+      if (i.type === 5) return await onModal(i, env, ctx);
+    } catch (e) {
+      console.log('interaction error', e.stack || e.message);
+      return reply('❌ Une erreur est survenue. Réessaie dans un instant.');
+    }
+    return reply('Action inconnue.');
+  },
+};
+
+// Exécute une tâche après la réponse, et prévient la personne en cas d'erreur
+function later(ctx, env, i, fn) {
+  ctx.waitUntil((async () => {
+    try { await fn(); } catch (e) {
+      console.log('task error', e.stack || e.message);
+      const msg = e instanceof BudgetError ? 'Trop d\'actions d\'un coup, relance la commande.' : `❌ ${e.message.slice(0, 300)}`;
+      await editOriginal(env, i.application_id, i.token, { content: msg, components: [] });
+    }
+  })());
+}
+
+// ---------- commandes ----------
+async function onCommand(i, env, ctx) {
+  const name = i.data.name;
+  const cfg = await loadCfg(env, i.guild_id);
+
+  if (name === 'setup') {
+    later(ctx, env, i, () => runSetupStep(i, env, 0));
+    return DEFER_EPH();
+  }
+
+  if (name === 'avis') {
+    const ok = (i.member.roles || []).includes(cfg.roles.client) || isStaff(i.member, cfg);
+    if (!ok) return reply('⭐ Les avis sont réservés aux membres qui ont le rôle 💎 Client.');
+    return json({ type: 9, data: { custom_id: 'avis:submit', title: '⭐ Laisser un avis', components: [
+      { type: 1, components: [{ type: 4, custom_id: 'note', label: 'Note sur 5', style: 1, min_length: 1, max_length: 1, placeholder: '5' }] },
+      { type: 1, components: [{ type: 4, custom_id: 'projet', label: 'Type de projet', style: 1, max_length: 80, placeholder: 'Bot Discord, système Roblox, site…' }] },
+      { type: 1, components: [{ type: 4, custom_id: 'texte', label: 'Ton avis', style: 2, min_length: 10, max_length: 800 }] },
+    ] } });
+  }
+
+  if (name === 'client') {
+    if (!isStaff(i.member, cfg)) return reply('Réservé au staff.');
+    const uid = i.data.options[0].value;
+    later(ctx, env, i, async () => {
+      const b = new Budget(10);
+      await api(env, b, 'PUT', `/guilds/${i.guild_id}/members/${uid}/roles/${cfg.roles.client}`, undefined, { reason: 'Client Neovv' });
+      if (cfg.ch.espace_clients) await api(env, b, 'POST', `/channels/${cfg.ch.espace_clients}/messages`, { content: `💎 Bienvenue <@${uid}> dans l'espace clients !`, allowed_mentions: { users: [uid] } });
+      await editOriginal(env, i.application_id, i.token, { content: `✅ <@${uid}> a maintenant le rôle 💎 Client.` });
+    });
+    return DEFER_EPH();
+  }
+
+  if (name === 'fermer') return askClose(i, cfg);
+
+  if (name === 'ajouter') {
+    if (!isStaff(i.member, cfg)) return reply('Réservé au staff.');
+    if (!isTicketChannel(i.channel)) return reply('Cette commande s\'utilise dans un ticket.');
+    const uid = i.data.options[0].value;
+    later(ctx, env, i, async () => {
+      await api(env, new Budget(5), 'PUT', `/channels/${i.channel_id}/permissions/${uid}`, { type: 1, allow: String(P.VIEW | P.SEND | P.HISTORY | P.ATTACH | P.EMBED_LINKS), deny: '0' });
+      await editOriginal(env, i.application_id, i.token, { content: `✅ <@${uid}> a été ajouté au ticket.` });
+    });
+    return DEFER_EPH();
+  }
+  return reply('Commande inconnue.');
+}
+
+// ---------- boutons et menus ----------
+async function onComponent(i, env, ctx) {
+  const id = i.data.custom_id;
+  const cfg = await loadCfg(env, i.guild_id);
+  const uid = i.member.user.id;
+
+  if (id.startsWith('setup:next:')) {
+    if (!has(i.member.permissions, P.ADMIN)) return reply('Réservé aux administrateurs.');
+    const step = Number(id.split(':')[2]);
+    later(ctx, env, i, () => runSetupStep(i, env, step));
+    return DEFER_UPDATE();
+  }
+
+  if (id === 'verify:accept') {
+    if (!cfg.roles.member) return reply('Le serveur n\'est pas encore configuré.');
+    if ((i.member.roles || []).includes(cfg.roles.member)) return reply('✅ Tu as déjà accepté le règlement.');
+    later(ctx, env, i, async () => {
+      await api(env, new Budget(5), 'PUT', `/guilds/${i.guild_id}/members/${uid}/roles/${cfg.roles.member}`, undefined, { reason: 'Règlement accepté' });
+      await editOriginal(env, i.application_id, i.token, { content: `✅ Bienvenue ! Tu as maintenant accès au serveur.${cfg.ch.roles ? ` Choisis tes notifications dans <#${cfg.ch.roles}>.` : ''}` });
+    });
+    return DEFER_EPH();
+  }
+
+  if (id === 'roles:notif' || id === 'roles:interest') {
+    const group = id.split(':')[1];
+    const defs = ROLES.filter((r) => r.group === group && cfg.roles[r.key]);
+    const chosen = new Set(i.data.values || []);
+    const current = new Set(i.member.roles || []);
+    later(ctx, env, i, async () => {
+      const b = new Budget(20);
+      for (const r of defs) {
+        const rid = cfg.roles[r.key];
+        if (chosen.has(r.key) && !current.has(rid)) await api(env, b, 'PUT', `/guilds/${i.guild_id}/members/${uid}/roles/${rid}`);
+        if (!chosen.has(r.key) && current.has(rid)) await api(env, b, 'DELETE', `/guilds/${i.guild_id}/members/${uid}/roles/${rid}`);
+      }
+      const list = defs.filter((r) => chosen.has(r.key)).map((r) => r.name).join(', ');
+      await editOriginal(env, i.application_id, i.token, { content: list ? `✅ Tes rôles : ${list}` : '✅ Rôles retirés.' });
+    });
+    return DEFER_EPH();
+  }
+
+  if (id.startsWith('ticket:')) {
+    const type = id === 'ticket:select' ? (i.data.values || [])[0] : id.split(':')[1];
+    const t = TICKETS[type];
+    if (!t) return reply('Type de ticket inconnu.');
+    return json({ type: 9, data: {
+      custom_id: `tmodal:${type}`, title: `${t.emoji} ${t.label}`,
+      components: t.fields.map((f) => ({ type: 1, components: [{ type: 4, custom_id: f.id, label: f.label, style: f.style, required: f.required !== false, max_length: f.max, ...(f.placeholder ? { placeholder: f.placeholder } : {}) }] })),
+    } });
+  }
+
+  if (id === 'tclaim') {
+    if (!isStaff(i.member, cfg)) return reply('Seul le staff peut prendre un ticket en charge.');
+    const msg = i.message;
+    const embed = { ...msg.embeds[0] };
+    embed.fields = [...(embed.fields || []).filter((f) => f.name !== '✋ Pris en charge par'), { name: '✋ Pris en charge par', value: `<@${uid}>` }];
+    return json({ type: 7, data: { embeds: [embed], components: [ticketButtons(true)] } });
+  }
+
+  if (id === 'tclose') return askClose(i, cfg);
+  if (id === 'tclose:no') return json({ type: 7, data: { content: 'Fermeture annulée.', components: [] } });
+  if (id === 'tclose:yes') {
+    later(ctx, env, i, () => closeTicket(i, env, cfg));
+    return json({ type: 7, data: { content: '🔒 Fermeture du ticket…', components: [] } });
+  }
+  return reply('Action inconnue.');
+}
+
+function ticketButtons(claimed) {
+  return { type: 1, components: [
+    { type: 2, style: 2, label: claimed ? 'Pris en charge' : 'Prendre en charge', custom_id: 'tclaim', emoji: { name: '✋' }, disabled: !!claimed },
+    { type: 2, style: 4, label: 'Fermer', custom_id: 'tclose', emoji: { name: '🔒' } },
+  ] };
+}
+
+const TICKET_NAME = new RegExp(`・(${Object.keys(TICKETS).join('|')})-\\d{4}$`);
+const isTicketChannel = (ch) => String(ch?.topic || '').startsWith('ticket:') || TICKET_NAME.test(String(ch?.name || ''));
+
+function askClose(i, cfg) {
+  if (!isTicketChannel(i.channel)) return reply('Cette action s\'utilise dans un ticket.');
+  const topic = String(i.channel?.topic || '');
+  const owner = topic.startsWith('ticket:') ? topic.split(':')[2]?.split(' ')[0] : null;
+  if (owner && !isStaff(i.member, cfg) && i.member.user.id !== owner) return reply('Seuls le staff et la personne qui a ouvert le ticket peuvent le fermer.');
+  return reply('Fermer ce ticket ? Le salon sera supprimé et une copie de la discussion sera gardée.', { components: [{ type: 1, components: [
+    { type: 2, style: 4, label: 'Fermer le ticket', custom_id: 'tclose:yes' },
+    { type: 2, style: 2, label: 'Annuler', custom_id: 'tclose:no' },
+  ] }] });
+}
+
+// ---------- formulaires ----------
+const fieldValues = (i) => Object.fromEntries(i.data.components.flatMap((r) => r.components).map((c) => [c.custom_id, (c.value || '').trim()]));
+
+async function onModal(i, env, ctx) {
+  const id = i.data.custom_id;
+  const cfg = await loadCfg(env, i.guild_id);
+  const v = fieldValues(i);
+
+  if (id.startsWith('tmodal:')) {
+    const type = id.split(':')[1];
+    later(ctx, env, i, () => openTicket(i, env, cfg, type, v));
+    return DEFER_EPH();
+  }
+
+  if (id === 'avis:submit') {
+    const note = Number(v.note);
+    if (!(note >= 1 && note <= 5)) return reply('La note doit être un chiffre entre 1 et 5.');
+    if (!cfg.ch.avis) return reply('Le salon des avis est introuvable.');
+    const u = i.member.user;
+    later(ctx, env, i, async () => {
+      const b = new Budget(6);
+      const avatar = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png` : undefined;
+      await api(env, b, 'POST', `/channels/${cfg.ch.avis}/messages`, { embeds: [{
+        color: 0xfbbf24,
+        author: { name: u.global_name || u.username, ...(avatar ? { icon_url: avatar } : {}) },
+        title: '★'.repeat(note) + '☆'.repeat(5 - note),
+        description: v.texte,
+        footer: { text: `Projet : ${v.projet}` },
+        timestamp: new Date().toISOString(),
+      }] });
+      await editOriginal(env, i.application_id, i.token, { content: '⭐ Merci pour ton avis !' });
+    });
+    return DEFER_EPH();
+  }
+  return reply('Formulaire inconnu.');
+}
+
+// ---------- tickets ----------
+async function openTicket(i, env, cfg, type, values) {
+  const t = TICKETS[type];
+  const b = new Budget(12);
+  const gid = i.guild_id, uid = i.member.user.id, u = i.member.user;
+  if (!t || !cfg.ch.c_tickets) throw new Error('Le serveur n\'est pas encore configuré (/setup).');
+
+  const channels = await api(env, b, 'GET', `/guilds/${gid}/channels`);
+  const mine = channels.find((c) => String(c.topic || '').startsWith(`ticket:${type}:${uid}`));
+  if (mine) return editOriginal(env, i.application_id, i.token, { content: `Tu as déjà un ticket ${t.label.toLowerCase()} ouvert : <#${mine.id}>` });
+
+  cfg.seq = (cfg.seq || 0) + 1;
+  await saveCfg(env, gid, cfg);
+  const num = pad(cfg.seq);
+  const userPerms = P.VIEW | P.SEND | P.HISTORY | P.ATTACH | P.EMBED_LINKS | P.ADD_REACTIONS;
+  const overwrites = [
+    { id: gid, type: 0, allow: '0', deny: String(P.VIEW) },
+    { id: uid, type: 1, allow: String(userPerms), deny: '0' },
+    { id: env.DISCORD_APP_ID, type: 1, allow: String(userPerms | P.MANAGE_CHANNELS), deny: '0' },
+  ];
+  if (cfg.roles.staff) overwrites.push({ id: cfg.roles.staff, type: 0, allow: String(userPerms | P.MANAGE_MESSAGES), deny: '0' });
+  const chan = await api(env, b, 'POST', `/guilds/${gid}/channels`, {
+    name: `${t.emoji}・${type}-${num}`, type: T.TEXT, parent_id: cfg.ch.c_tickets,
+    topic: `ticket:${type}:${uid} · ${t.label} #${num} · ${u.username}`, permission_overwrites: overwrites,
+  }, { reason: `Ticket ${t.label} de ${u.username}` });
+
+  const fields = t.fields.filter((f) => values[f.id]).map((f) => ({ name: f.label.replace(/ \(facultatif\)$/, ''), value: values[f.id].slice(0, 1024) }));
+  const staffPing = cfg.roles.staff ? ` <@&${cfg.roles.staff}>` : '';
+  await api(env, b, 'POST', `/channels/${chan.id}/messages`, {
+    content: `<@${uid}>${staffPing}`,
+    allowed_mentions: { users: [uid], roles: cfg.roles.staff ? [cfg.roles.staff] : [] },
+    embeds: [{ color: t.color, title: `${t.emoji} ${t.label} #${num}`, description: t.intro, fields, footer: { text: `Ouvert par ${u.username}` }, timestamp: new Date().toISOString() }],
+    components: [ticketButtons(false)],
+  });
+  if (cfg.ch.notifs) {
+    await api(env, b, 'POST', `/channels/${cfg.ch.notifs}/messages`, { embeds: [{ color: t.color, title: `${t.emoji} Nouveau ticket : ${t.label} #${num}`, description: `Par <@${uid}> · <#${chan.id}>`, fields: fields.slice(0, 2), timestamp: new Date().toISOString() }], allowed_mentions: { parse: [] } });
+  }
+  await editOriginal(env, i.application_id, i.token, { content: `✅ Ton ticket est ouvert : <#${chan.id}>` });
+}
+
+async function closeTicket(i, env, cfg) {
+  const b = new Budget(12);
+  const chan = await api(env, b, 'GET', `/channels/${i.channel_id}`);
+  const topic = String(chan.topic || '');
+  if (!topic.startsWith('ticket:')) throw new Error('Ce salon n\'est pas un ticket.');
+  const [, type, ownerRaw] = topic.split(':');
+  const owner = ownerRaw.split(' ')[0];
+  const closer = i.member.user;
+  if (!isStaff(i.member, cfg) && closer.id !== owner) throw new Error('Tu ne peux pas fermer ce ticket.');
+
+  // Transcription (les 100 derniers messages)
+  const msgs = (await api(env, b, 'GET', `/channels/${i.channel_id}/messages?limit=100`)) || [];
+  const lines = msgs.reverse().map((m) => {
+    const when = new Date(m.timestamp).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
+    const parts = [m.content || ''];
+    for (const e of m.embeds || []) parts.push(`[embed] ${e.title || ''} ${e.description || ''} ${(e.fields || []).map((f) => `${f.name}: ${f.value}`).join(' | ')}`);
+    for (const a of m.attachments || []) parts.push(`[fichier] ${a.url}`);
+    return `[${when}] ${m.author?.username || '?'} : ${parts.join(' ').trim()}`;
+  });
+  const transcript = `Ticket ${chan.name}\nOuvert par ${owner} · fermé par ${closer.username} (${closer.id})\n\n${lines.join('\n')}\n`;
+  const t = TICKETS[type] || { emoji: '🎫', label: 'Ticket', color: BRAND };
+  const embed = { color: t.color, title: `🔒 Ticket fermé : ${chan.name}`, fields: [
+    { name: 'Ouvert par', value: `<@${owner}>`, inline: true }, { name: 'Fermé par', value: `<@${closer.id}>`, inline: true },
+    { name: 'Messages', value: String(lines.length), inline: true }], timestamp: new Date().toISOString() };
+
+  const send = async (channelId) => {
+    const form = new FormData();
+    form.append('payload_json', JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }));
+    form.append('files[0]', new Blob([transcript], { type: 'text/plain' }), `${type}-${chan.name.split('-').pop()}.txt`);
+    await api(env, b, 'POST', `/channels/${channelId}/messages`, undefined, { form });
+  };
+  if (cfg.ch.logs_tickets) await send(cfg.ch.logs_tickets);
+  try { // copie en message privé pour la personne
+    const dm = await api(env, b, 'POST', '/users/@me/channels', { recipient_id: owner });
+    await send(dm.id);
+  } catch (e) { console.log('dm impossible', e.message); }
+  await api(env, b, 'DELETE', `/channels/${i.channel_id}`, undefined, { reason: `Ticket fermé par ${closer.username}` });
+}
+
+// ---------- /setup en plusieurs étapes ----------
+const STEPS = [
+  { title: 'Rôles', run: stepRoles },
+  { title: 'Catégories et salons', run: stepChannels },
+  { title: 'Mode communauté, forums, AutoMod et icône', run: stepCommunity },
+  { title: 'Messages, panneaux et nettoyage', run: stepPanels },
+];
+
+async function runSetupStep(i, env, step) {
+  const gid = i.guild_id;
+  const cfg = await loadCfg(env, gid);
+  const b = new Budget(45);
+  if (step === 0) await registerCommands(env).catch(() => {});
+  const notes = await STEPS[step].run({ i, env, gid, cfg, b });
+  await saveCfg(env, gid, cfg);
+  const lines = STEPS.map((s, k) => `${k <= step ? '✅' : '⬜'} ${k + 1}. ${s.title}`);
+  const last = step === STEPS.length - 1;
+  const extra = (notes || []).length ? `\n\n${notes.join('\n')}` : '';
+  await editOriginal(env, i.application_id, i.token, {
+    content: `**Configuration du serveur Neovv**\n${lines.join('\n')}${extra}${last ? '\n\n🎉 Le serveur est prêt !' : ''}`,
+    components: last ? [] : [{ type: 1, components: [{ type: 2, style: 1, label: `Continuer — étape ${step + 2}/${STEPS.length}`, custom_id: `setup:next:${step + 1}` }] }],
+  });
+}
+
+function overwritesFor(preset, gid, cfg) {
+  return (PRESETS[preset] || []).map((o) => {
+    const id = o.who === 'everyone' ? gid : cfg.roles[o.who];
+    return id ? { id, type: 0, allow: String(o.allow || 0n), deny: String(o.deny || 0n) } : null;
+  }).filter(Boolean);
+}
+const owKey = (ows) => JSON.stringify((ows || []).map((o) => [o.id, String(o.allow), String(o.deny)]).sort());
+
+async function stepRoles({ i, env, gid, cfg, b }) {
+  const existing = await api(env, b, 'GET', `/guilds/${gid}/roles`);
+  const byId = new Map(existing.map((r) => [r.id, r]));
+  for (const def of ROLES) {
+    let r = byId.get(cfg.roles[def.key]) || existing.find((x) => x.name === def.name);
+    const want = { name: def.name, color: def.color || 0, hoist: !!def.hoist, permissions: String(def.perms || 0n), mentionable: false };
+    if (!r) r = await api(env, b, 'POST', `/guilds/${gid}/roles`, want, { reason: 'Setup Neovv' });
+    else if (r.name !== want.name || r.color !== want.color || r.hoist !== want.hoist || String(r.permissions) !== want.permissions) {
+      r = await api(env, b, 'PATCH', `/guilds/${gid}/roles/${r.id}`, want, { reason: 'Setup Neovv' });
+    }
+    cfg.roles[def.key] = r.id;
+  }
+  // Ordre : juste sous le rôle du bot, dans l'ordre de ROLES
+  const notes = [];
+  const fresh = await api(env, b, 'GET', `/guilds/${gid}/roles`);
+  const botRole = fresh.find((r) => r.tags?.bot_id === env.DISCORD_APP_ID);
+  if (botRole) {
+    const top = botRole.position - 1;
+    const order = ROLES.map((d, k) => ({ id: cfg.roles[d.key], position: Math.max(1, top - k) }));
+    try { await api(env, b, 'PATCH', `/guilds/${gid}/roles`, order); } catch (e) { notes.push('⚠️ Ordre des rôles non appliqué : place le rôle du bot tout en haut, puis relance /setup.'); }
+  }
+  // La personne qui lance /setup reçoit Fondateur et Membre
+  const uid = i.member.user.id;
+  for (const k of ['founder', 'member']) {
+    if (!(i.member.roles || []).includes(cfg.roles[k])) await api(env, b, 'PUT', `/guilds/${gid}/members/${uid}/roles/${cfg.roles[k]}`).catch((e) => notes.push(`⚠️ Rôle ${k} non attribué (${e.status}).`));
+  }
+  return notes;
+}
+
+async function ensureChannel(env, b, gid, cfg, existing, def, parentId) {
+  const type = def.type ?? T.TEXT;
+  const ows = overwritesFor(def.preset, gid, cfg);
+  let c = existing.find((x) => x.id === cfg.ch[def.key]) || existing.find((x) => norm(x.name) === norm(def.name) && x.type === type);
+  const body = { name: def.name, type, permission_overwrites: ows };
+  if (parentId) body.parent_id = parentId;
+  if (def.topic && type !== T.VOICE && type !== T.CATEGORY) body.topic = def.topic;
+  if (def.slowmode) body.rate_limit_per_user = def.slowmode;
+  if (type === T.FORUM) { body.available_tags = (def.tags || []).map((name) => ({ name })); body.default_forum_layout = 2; body.default_sort_order = 1; }
+  if (!c) {
+    c = await api(env, b, 'POST', `/guilds/${gid}/channels`, body, { reason: 'Setup Neovv' });
+  } else {
+    const changed = (parentId && c.parent_id !== parentId) || owKey(c.permission_overwrites) !== owKey(ows)
+      || (body.topic && c.topic !== body.topic) || (def.slowmode && c.rate_limit_per_user !== def.slowmode);
+    if (changed) {
+      const patch = { ...body }; delete patch.type; delete patch.available_tags;
+      c = await api(env, b, 'PATCH', `/channels/${c.id}`, patch, { reason: 'Setup Neovv' });
+    }
+  }
+  cfg.ch[def.key] = c.id;
+  return c;
+}
+
+async function stepChannels({ env, gid, cfg, b }) {
+  const existing = await api(env, b, 'GET', `/guilds/${gid}/channels`);
+  for (const cat of CATEGORIES) {
+    const c = await ensureChannel(env, b, gid, cfg, existing, { ...cat, type: T.CATEGORY }, null);
+    for (const ch of cat.channels) {
+      if (ch.community) continue; // créés à l'étape suivante
+      await ensureChannel(env, b, gid, cfg, existing, ch, c.id);
+    }
+  }
+  return [];
+}
+
+async function stepCommunity({ env, gid, cfg, b }) {
+  const notes = [];
+  const guild = await api(env, b, 'GET', `/guilds/${gid}`);
+  const patch = {
+    verification_level: Math.max(guild.verification_level || 0, 2),
+    explicit_content_filter: 2,
+    default_message_notifications: 1,
+    system_channel_id: cfg.ch.bienvenue,
+    system_channel_flags: 4 | 8,
+    description: GUILD_DESCRIPTION,
+    preferred_locale: 'fr',
+    rules_channel_id: cfg.ch.reglement,
+    public_updates_channel_id: cfg.ch.logs_mod,
+  };
+  if (!guild.icon) patch.icon = `data:image/png;base64,${ICON_PNG}`;
+  let community = (guild.features || []).includes('COMMUNITY');
+  if (!community) patch.features = [...(guild.features || []), 'COMMUNITY'];
+  try { await api(env, b, 'PATCH', `/guilds/${gid}`, patch, { reason: 'Setup Neovv' }); community = true; }
+  catch (e) {
+    notes.push(`⚠️ Mode communauté non activé (${e.status}). Les annonces et forums seront des salons classiques.`);
+    delete patch.features; delete patch.rules_channel_id; delete patch.public_updates_channel_id;
+    await api(env, b, 'PATCH', `/guilds/${gid}`, patch).catch(() => {});
+  }
+
+  // Salons qui demandent le mode communauté (annonces, forums)
+  const existing = await api(env, b, 'GET', `/guilds/${gid}/channels`);
+  for (const cat of CATEGORIES) {
+    for (const ch of cat.channels.filter((x) => x.community)) {
+      const def = community ? ch : { ...ch, type: T.TEXT };
+      await ensureChannel(env, b, gid, cfg, existing, def, cfg.ch[cat.key]);
+    }
+  }
+
+  // Ordre des catégories et des salons
+  const order = [];
+  CATEGORIES.forEach((cat, k) => {
+    order.push({ id: cfg.ch[cat.key], position: k });
+    cat.channels.forEach((ch, n) => cfg.ch[ch.key] && order.push({ id: cfg.ch[ch.key], position: n, parent_id: cfg.ch[cat.key] }));
+  });
+  await api(env, b, 'PATCH', `/guilds/${gid}/channels`, order).catch((e) => notes.push(`⚠️ Ordre des salons non appliqué (${e.status}).`));
+
+  if (community) await api(env, b, 'PATCH', `/guilds/${gid}/welcome-screen`, WELCOME_SCREEN(cfg.ch)).catch((e) => notes.push(`⚠️ Écran d'accueil non appliqué (${e.status}).`));
+
+  // AutoMod natif de Discord
+  const rules = (await api(env, b, 'GET', `/guilds/${gid}/auto-moderation/rules`).catch(() => [])) || [];
+  const exempt = [cfg.roles.founder, cfg.roles.staff].filter(Boolean);
+  for (const r of AUTOMOD) {
+    if (rules.some((x) => x.name === r.name)) continue;
+    const actions = r.actions.map((a) => a === 'block' ? { type: 1, metadata: { custom_message: 'Message bloqué par la modération automatique de Neovv.' } }
+      : a === 'alert' ? { type: 2, metadata: { channel_id: cfg.ch.logs_mod } } : { type: 3, metadata: { duration_seconds: 600 } });
+    await api(env, b, 'POST', `/guilds/${gid}/auto-moderation/rules`, { name: r.name, event_type: 1, trigger_type: r.trigger_type, trigger_metadata: r.trigger_metadata, actions, enabled: true, exempt_roles: exempt })
+      .catch((e) => notes.push(`⚠️ AutoMod « ${r.name} » non créé (${e.status}).`));
+  }
+  return notes;
+}
+
+async function stepPanels({ env, gid, cfg, b }) {
+  const notes = [];
+  const all = panels({ guildId: gid, ch: cfg.ch, roles: cfg.roles });
+  for (const [key, payload] of Object.entries(all)) {
+    const cid = cfg.ch[key];
+    if (!cid) continue;
+    const body = { ...payload, allowed_mentions: { parse: [] } };
+    let m = null;
+    if (cfg.panels[key]) m = await api(env, b, 'PATCH', `/channels/${cid}/messages/${cfg.panels[key]}`, body, { allow: [404] });
+    if (!m) m = await api(env, b, 'POST', `/channels/${cid}/messages`, body);
+    cfg.panels[key] = m.id;
+  }
+  // Post épinglé des conditions dans le forum Free
+  for (const [key, post] of Object.entries(FORUM_POSTS)) {
+    const fid = cfg.ch[key];
+    if (!fid || cfg.forum[key]) continue;
+    try {
+      const th = await api(env, b, 'POST', `/channels/${fid}/threads`, { name: post.name, message: post.message });
+      cfg.forum[key] = th.id;
+      await api(env, b, 'PATCH', `/channels/${th.id}`, { flags: 2 }).catch(() => {});
+    } catch (e) { notes.push(`⚠️ Post « ${post.name} » non créé (${e.status}).`); }
+  }
+  // Supprime les salons créés par défaut avec un nouveau serveur
+  const ours = new Set(Object.values(cfg.ch));
+  const existing = await api(env, b, 'GET', `/guilds/${gid}/channels`);
+  const defaults = ['général', 'general', 'salons-textuels', 'salons-vocaux', 'text-channels', 'voice-channels'];
+  const victims = existing.filter((c) => !ours.has(c.id) && defaults.includes(norm(c.name)) && (c.type !== T.CATEGORY || !existing.some((x) => x.parent_id === c.id && !defaults.includes(norm(x.name)))));
+  victims.sort((a, c) => (a.type === T.CATEGORY) - (c.type === T.CATEGORY));
+  for (const c of victims.slice(0, 8)) await api(env, b, 'DELETE', `/channels/${c.id}`, undefined, { reason: 'Nettoyage setup Neovv' }).catch(() => {});
+  notes.push('Pense à inviter les bots de sécurité (voir le guide) et à donner le rôle 🛡️ Staff aux personnes de confiance.');
+  return notes;
+}

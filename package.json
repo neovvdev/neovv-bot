@@ -1,0 +1,9 @@
+{
+  "name": "neovv-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/mock.mjs",
+    "deploy": "wrangler deploy"
+  }
+}
