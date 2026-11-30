@@ -1,10 +1,11 @@
 // Bot Neovv — Cloudflare Worker (interactions HTTP, sans connexion permanente).
 import { api, editOriginal, followup, verifySignature, norm, Budget, BudgetError } from './discord.js';
-import { ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND, ONBOARDING_DEFAULTS } from './layout.js';
+import { ROLES, OLD_ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND, ONBOARDING_DEFAULTS } from './layout.js';
 import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION, onboardingPrompts } from './texts.js';
 import { ICON_PNG } from './assets.js';
 
 const EPH = 64; // message visible uniquement par la personne
+const BANNER_URL = 'https://raw.githubusercontent.com/neovvdev/neovv-bot/main/assets/banniere-serveur.png';
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
 const reply = (content, extra = {}) => json({ type: 4, data: { content, flags: EPH, allowed_mentions: { parse: [] }, ...extra } });
 const DEFER_EPH = () => json({ type: 5, data: { flags: EPH } });
@@ -153,7 +154,7 @@ async function onComponent(i, env, ctx) {
     return DEFER_EPH();
   }
 
-  if (id === 'roles:notif' || id === 'roles:interest') {
+  if (id === 'roles:notif' || id === 'roles:metier' || id === 'roles:interest') {
     const group = id.split(':')[1];
     const defs = ROLES.filter((r) => r.group === group && cfg.roles[r.key]);
     const chosen = new Set(i.data.values || []);
@@ -338,7 +339,8 @@ async function closeTicket(i, env, cfg) {
 // ---------- /setup en plusieurs étapes ----------
 const STEPS = [
   { title: 'Rôles', run: stepRoles },
-  { title: 'Catégories et salons', run: stepChannels },
+  { title: 'Salons (1/2) : infos, annonces, services, commandes', run: (x) => stepChannels(x, 0, 5) },
+  { title: 'Salons (2/2) : forums, métiers, communauté, staff', run: (x) => stepChannels(x, 5, 99) },
   { title: 'Mode communauté, forums, AutoMod et icône', run: stepCommunity },
   { title: 'Messages, panneaux et nettoyage', run: stepPanels },
 ];
@@ -379,8 +381,13 @@ async function stepRoles({ i, env, gid, cfg, b }) {
     }
     cfg.roles[def.key] = r.id;
   }
-  // Ordre : juste sous le rôle du bot, dans l'ordre de ROLES
   const notes = [];
+  // Supprime les anciens rôles qui ne servent plus
+  for (const k of OLD_ROLES) {
+    if (cfg.roles[k] && byId.has(cfg.roles[k])) await api(env, b, 'DELETE', `/guilds/${gid}/roles/${cfg.roles[k]}`, undefined, { reason: 'Setup Neovv' }).catch(() => {});
+    delete cfg.roles[k];
+  }
+  // Ordre : juste sous le rôle du bot, dans l'ordre de ROLES
   const fresh = await api(env, b, 'GET', `/guilds/${gid}/roles`);
   const botRole = fresh.find((r) => r.tags?.bot_id === env.DISCORD_APP_ID);
   if (botRole) {
@@ -399,7 +406,12 @@ async function stepRoles({ i, env, gid, cfg, b }) {
 async function ensureChannel(env, b, gid, cfg, existing, def, parentId) {
   const type = def.type ?? T.TEXT;
   const ows = overwritesFor(def.preset, gid, cfg);
-  let c = existing.find((x) => x.id === cfg.ch[def.key]) || existing.find((x) => norm(x.name) === norm(def.name) && x.type === type);
+  let c = existing.find((x) => x.id === cfg.ch[def.key]);
+  if (c && c.type !== type) {
+    if (c.type === T.TEXT && type === T.ANNOUNCE) c = await api(env, b, 'PATCH', `/channels/${c.id}`, { type }, { reason: 'Setup Neovv' });
+    else { await api(env, b, 'DELETE', `/channels/${c.id}`, undefined, { reason: 'Setup Neovv : salon remplacé' }).catch(() => {}); c = null; }
+  }
+  c = c || existing.find((x) => norm(x.name) === norm(def.name) && x.type === type);
   const body = { name: def.name, type, permission_overwrites: ows };
   if (parentId) body.parent_id = parentId;
   if (def.topic && type !== T.VOICE && type !== T.CATEGORY) body.topic = def.topic;
@@ -419,9 +431,9 @@ async function ensureChannel(env, b, gid, cfg, existing, def, parentId) {
   return c;
 }
 
-async function stepChannels({ env, gid, cfg, b }) {
+async function stepChannels({ env, gid, cfg, b }, from, to) {
   const existing = await api(env, b, 'GET', `/guilds/${gid}/channels`);
-  for (const cat of CATEGORIES) {
+  for (const cat of CATEGORIES.slice(from, to)) {
     const c = await ensureChannel(env, b, gid, cfg, existing, { ...cat, type: T.CATEGORY }, null);
     for (const ch of cat.channels) {
       if (ch.community) continue; // créés à l'étape suivante
@@ -444,7 +456,20 @@ async function stepCommunity({ env, gid, cfg, b }) {
     preferred_locale: 'fr',
     rules_channel_id: cfg.ch.reglement,
     public_updates_channel_id: cfg.ch.logs_mod,
+    premium_progress_bar_enabled: true, // barre « Objectif de boost »
   };
+  // Bannière (niveau de boost 2) et fond d'invitation (niveau 1), posés dès que le niveau est atteint
+  const tier = guild.premium_tier || 0;
+  if (tier >= 1 && (!guild.banner || !guild.splash)) {
+    try {
+      const res = await fetch(BANNER_URL); b.take();
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let bin = ''; for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+      const uri = `data:image/png;base64,${btoa(bin)}`;
+      if (!guild.splash) patch.splash = uri;
+      if (tier >= 2 && !guild.banner) patch.banner = uri;
+    } catch (e) { notes.push('⚠️ Bannière non récupérée.'); }
+  } else if (tier < 2) notes.push('ℹ️ La bannière sera posée automatiquement au niveau de boost 2 (relance /setup).');
   if (!guild.icon) patch.icon = `data:image/png;base64,${ICON_PNG}`;
   let community = (guild.features || []).includes('COMMUNITY');
   if (!community) patch.features = [...(guild.features || []), 'COMMUNITY'];
