@@ -36,6 +36,7 @@ export const ROLES = [
   { key: 'n_annonces', name: '🔔 Annonces', color: 0, group: 'notif', label: 'Annonces', desc: 'Nouveautés et infos importantes', emoji: '🔔' },
   { key: 'n_free', name: '🎁 Free', color: 0, group: 'notif', label: 'Free Neovv', desc: 'Nouveaux modèles gratuits', emoji: '🎁' },
   { key: 'n_dispo', name: '📢 Dispos', color: 0, group: 'notif', label: 'Disponibilités', desc: 'Quand des places de commande se libèrent', emoji: '📢' },
+  { key: 'n_giveaway', name: '🎉 Giveaways', color: 0, group: 'notif', label: 'Giveaways', desc: 'Les concours et cadeaux', emoji: '🎉' },
   { key: 'i_roblox', name: '🎮 Roblox', color: 0, group: 'interest', label: 'Roblox', desc: 'Scripts, systèmes, interfaces, maps', emoji: '🎮' },
   { key: 'i_discord', name: '🤖 Discord', color: 0, group: 'interest', label: 'Discord', desc: 'Bots et serveurs', emoji: '🤖' },
   { key: 'i_web', name: '🌐 Web', color: 0, group: 'interest', label: 'Web', desc: 'Sites et portfolios', emoji: '🌐' },
@@ -55,31 +56,26 @@ export const PRESETS = {
     { who: 'everyone', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS), deny: RO },
     { who: 'staff', allow: sum(P.SEND, P.MANAGE_MESSAGES) },
   ],
-  // membres uniquement (après le règlement)
+  // salons ouverts à tous (l'écran d'accueil de Discord l'exige)
   members: [
-    { who: 'everyone', deny: P.VIEW },
-    { who: 'member', allow: sum(P.VIEW, P.SEND, P.HISTORY, P.ADD_REACTIONS, P.ATTACH, P.EMBED_LINKS, P.SEND_IN_THREADS) },
+    { who: 'everyone', allow: sum(P.VIEW, P.SEND, P.HISTORY, P.ADD_REACTIONS, P.ATTACH, P.EMBED_LINKS, P.SEND_IN_THREADS) },
     { who: 'staff', allow: sum(P.VIEW, P.SEND, P.MANAGE_MESSAGES) },
   ],
   members_ro: [
-    { who: 'everyone', deny: P.VIEW },
-    { who: 'member', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS), deny: RO },
+    { who: 'everyone', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS), deny: RO },
     { who: 'staff', allow: sum(P.VIEW, P.SEND, P.MANAGE_MESSAGES) },
   ],
   // forum : seul le staff crée des posts, les membres peuvent répondre dedans
   forum_reply: [
-    { who: 'everyone', deny: P.VIEW },
-    { who: 'member', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS, P.SEND_IN_THREADS), deny: P.SEND },
+    { who: 'everyone', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS, P.SEND_IN_THREADS), deny: P.SEND },
     { who: 'staff', allow: sum(P.VIEW, P.SEND, P.SEND_IN_THREADS, P.MANAGE_THREADS, P.MANAGE_MESSAGES) },
   ],
   forum_ro: [
-    { who: 'everyone', deny: P.VIEW },
-    { who: 'member', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS), deny: sum(P.SEND, P.SEND_IN_THREADS) },
+    { who: 'everyone', allow: sum(P.VIEW, P.HISTORY, P.ADD_REACTIONS), deny: sum(P.SEND, P.SEND_IN_THREADS) },
     { who: 'staff', allow: sum(P.VIEW, P.SEND, P.SEND_IN_THREADS, P.MANAGE_THREADS, P.MANAGE_MESSAGES) },
   ],
   members_voice: [
-    { who: 'everyone', deny: P.VIEW },
-    { who: 'member', allow: sum(P.VIEW, P.CONNECT, P.SPEAK, P.STREAM, P.VAD) },
+    { who: 'everyone', allow: sum(P.VIEW, P.CONNECT, P.SPEAK, P.STREAM, P.VAD) },
     { who: 'staff', allow: sum(P.VIEW, P.CONNECT, P.SPEAK, P.MUTE, P.MOVE) },
   ],
   clients: [
@@ -112,7 +108,7 @@ export const CATEGORIES = [
     { key: 'bienvenue', name: '👋・bienvenue', preset: 'public_react', topic: 'Les nouveaux arrivants.' },
     { key: 'reglement', name: '📖・règlement', preset: 'public_ro', topic: 'À lire et accepter pour accéder au serveur.' },
     { key: 'infos', name: 'ℹ️・infos', preset: 'public_ro', topic: 'Qui je suis, ce que je fais, les liens utiles.' },
-    { key: 'roles', name: '🎭・rôles', preset: 'members_ro', topic: 'Choisis tes notifications et tes centres d\'intérêt.' },
+    { key: 'roles', name: '🎭・rôles', preset: 'public_ro', topic: 'Choisis tes notifications et tes centres d\'intérêt.' },
   ] },
   { key: 'c_services', name: '➜ Services', preset: 'members_ro', channels: [
     { key: 'services', name: '💼・services', preset: 'members_ro', topic: 'Ce que je propose, les tarifs et le déroulement.' },
@@ -134,6 +130,7 @@ export const CATEGORIES = [
     { key: 'general', name: '💬・général', preset: 'members', topic: 'Discussion générale.' },
     { key: 'creations', name: '🎨・vos-créations', preset: 'members', slowmode: 30, topic: 'Partage tes projets et tes créations.' },
     { key: 'bots', name: '🤖・commandes-bots', preset: 'members', topic: 'Les commandes des bots, c\'est ici.' },
+    { key: 'suggestions', name: '💡・suggestions', preset: 'members', slowmode: 60, topic: 'Une idée pour le serveur ou les services ? Dis-le ici.' },
     { key: 'vocal', name: '🔊 Vocal', type: T.VOICE, preset: 'members_voice' },
     { key: 'chill', name: '🎧 Chill', type: T.VOICE, preset: 'members_voice' },
   ] },
@@ -199,3 +196,7 @@ export const AUTOMOD = [
   { name: 'Neovv · Spam', trigger_type: 3, trigger_metadata: {}, actions: ['block', 'alert'] },
   { name: 'Neovv · Pub et invitations', trigger_type: 1, trigger_metadata: { keyword_filter: ['*discord.gg/*', '*discord.com/invite/*', '*discordapp.com/invite/*'] }, actions: ['block', 'alert'] },
 ];
+
+// Écran d'accueil de Discord (Onboarding) : questions posées à l'arrivée
+export const ONBOARDING_DEFAULTS = ['annonces', 'bienvenue', 'reglement', 'infos', 'roles', 'services', 'realisations', 'avis', 'faq',
+  'commander', 'portfolio', 'free', 'demandes_free', 'general', 'creations', 'bots', 'suggestions', 'support', 'vocal', 'chill'];
