@@ -3,6 +3,9 @@ import { api, editOriginal, followup, verifySignature, norm, Budget, BudgetError
 import { ROLES, OLD_ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND, ONBOARDING_DEFAULTS } from './layout.js';
 import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION, onboardingPrompts } from './texts.js';
 import { ICON_PNG } from './assets.js';
+import { Gateway } from './gateway.js';
+
+export { Gateway };
 
 const EPH = 64; // message visible uniquement par la personne
 const BANNER_URL = 'https://raw.githubusercontent.com/neovvdev/neovv-bot/main/assets/banniere-serveur.png';
@@ -45,10 +48,18 @@ function isStaff(member, cfg) {
 }
 
 // ---------- point d'entrée ----------
+const gateway = (env) => env.GATEWAY.get(env.GATEWAY.idFromName('main'));
+
 export default {
+  // Toutes les 10 minutes : s'assure que la connexion aux arrivées/départs est active
+  async scheduled(event, env, ctx) {
+    if (env.GATEWAY) ctx.waitUntil(gateway(env).fetch('https://gateway/ensure').catch((e) => console.log('cron gateway', e.message)));
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') return new Response('Neovv bot en ligne.');
+    if (request.method === 'GET' && url.pathname === '/gateway' && env.GATEWAY) return gateway(env).fetch('https://gateway/ensure');
     if (request.method !== 'POST' || url.pathname !== '/interactions') return new Response('Not found', { status: 404 });
 
     const { ok, body } = await verifySignature(request, env.DISCORD_PUBLIC_KEY);
@@ -451,7 +462,7 @@ async function stepCommunity({ env, gid, cfg, b }) {
     explicit_content_filter: 2,
     default_message_notifications: 1,
     system_channel_id: cfg.ch.bienvenue,
-    system_channel_flags: 4 | 8,
+    system_channel_flags: 1 | 4 | 8, // le bot poste ses propres messages d'arrivée
     description: GUILD_DESCRIPTION,
     preferred_locale: 'fr',
     rules_channel_id: cfg.ch.reglement,
