@@ -4,6 +4,7 @@ import { ROLES, OLD_ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND, O
 import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION, onboardingPrompts } from './texts.js';
 import { ICON_PNG } from './assets.js';
 import { Gateway } from './gateway.js';
+import { handleSite, listRequests, requestsText } from './site.js';
 
 export { Gateway };
 
@@ -25,6 +26,7 @@ const COMMANDS = [
   { name: 'fermer', description: 'Fermer le ticket actuel', contexts: [0] },
   { name: 'ajouter', description: 'Ajouter un membre au ticket actuel', default_member_permissions: String(P.TIMEOUT), contexts: [0],
     options: [{ type: 6, name: 'membre', description: 'Le membre à ajouter', required: true }] },
+  { name: 'demandes', description: 'Voir les demandes en attente (site et tickets)', default_member_permissions: String(P.TIMEOUT), contexts: [0] },
 ];
 
 async function registerCommands(env) {
@@ -32,12 +34,12 @@ async function registerCommands(env) {
 }
 
 // ---------- configuration enregistrée (Cloudflare KV) ----------
-async function loadCfg(env, gid) {
+export async function loadCfg(env, gid) {
   const raw = env.NEOVV_KV ? await env.NEOVV_KV.get(`cfg:${gid}`) : null;
   const cfg = raw ? JSON.parse(raw) : {};
   return { roles: {}, ch: {}, panels: {}, forum: {}, seq: 0, ...cfg };
 }
-async function saveCfg(env, gid, cfg) {
+export async function saveCfg(env, gid, cfg) {
   if (env.NEOVV_KV) await env.NEOVV_KV.put(`cfg:${gid}`, JSON.stringify(cfg));
 }
 
@@ -60,6 +62,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') return new Response('Neovv bot en ligne.');
     if (request.method === 'GET' && url.pathname === '/gateway' && env.GATEWAY) return gateway(env).fetch('https://gateway/ensure');
+    if (url.pathname.startsWith('/auth/') || url.pathname.startsWith('/api/')) return handleSite(request, env, url);
     if (request.method !== 'POST' || url.pathname !== '/interactions') return new Response('Not found', { status: 404 });
 
     const { ok, body } = await verifySignature(request, env.DISCORD_PUBLIC_KEY);
@@ -128,6 +131,15 @@ async function onCommand(i, env, ctx) {
   }
 
   if (name === 'fermer') return askClose(i, cfg);
+
+  if (name === 'demandes') {
+    if (!isStaff(i.member, cfg)) return reply('Réservé au staff.');
+    later(ctx, env, i, async () => {
+      const list = await listRequests(env, new Budget(44), i.guild_id);
+      await editOriginal(env, i.application_id, i.token, { content: requestsText(list), allowed_mentions: { parse: [] } });
+    });
+    return DEFER_EPH();
+  }
 
   if (name === 'ajouter') {
     if (!isStaff(i.member, cfg)) return reply('Réservé au staff.');
@@ -210,7 +222,7 @@ async function onComponent(i, env, ctx) {
   return reply('Action inconnue.');
 }
 
-function ticketButtons(claimed) {
+export function ticketButtons(claimed) {
   return { type: 1, components: [
     { type: 2, style: 2, label: claimed ? 'Pris en charge' : 'Prendre en charge', custom_id: 'tclaim', emoji: { name: '✋' }, disabled: !!claimed },
     { type: 2, style: 4, label: 'Fermer', custom_id: 'tclose', emoji: { name: '🔒' } },
@@ -328,7 +340,7 @@ async function closeTicket(i, env, cfg) {
     return `[${when}] ${m.author?.username || '?'} : ${parts.join(' ').trim()}`;
   });
   const transcript = `Ticket ${chan.name}\nOuvert par ${owner} · fermé par ${closer.username} (${closer.id})\n\n${lines.join('\n')}\n`;
-  const t = TICKETS[type] || { emoji: '🎫', label: 'Ticket', color: BRAND };
+  const t = TICKETS[type] || (type === 'site' ? { emoji: '🌐', label: 'Demande du site', color: 0x22d3ee } : { emoji: '🎫', label: 'Ticket', color: BRAND });
   const embed = { color: t.color, title: `🔒 Ticket fermé : ${chan.name}`, fields: [
     { name: 'Ouvert par', value: `<@${owner}>`, inline: true }, { name: 'Fermé par', value: `<@${closer.id}>`, inline: true },
     { name: 'Messages', value: String(lines.length), inline: true }], timestamp: new Date().toISOString() };
@@ -345,6 +357,10 @@ async function closeTicket(i, env, cfg) {
     await send(dm.id);
   } catch (e) { console.log('dm impossible', e.message); }
   await api(env, b, 'DELETE', `/channels/${i.channel_id}`, undefined, { reason: `Ticket fermé par ${closer.username}` });
+  if (type === 'site' && env.NEOVV_KV) { // la conversation du site est terminée
+    await env.NEOVV_KV.delete(`site:${i.guild_id}:${owner}`);
+    await env.NEOVV_KV.delete(`wh:${i.channel_id}`);
+  }
 }
 
 // ---------- /setup en plusieurs étapes ----------
