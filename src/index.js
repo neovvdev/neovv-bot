@@ -2,7 +2,7 @@
 import { api, editOriginal, followup, verifySignature, norm, Budget, BudgetError } from './discord.js';
 import { ROLES, OLD_ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND, ONBOARDING_DEFAULTS } from './layout.js';
 import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION, onboardingPrompts, OFFER, costText } from './texts.js';
-import { getRecord, totals, personalLink, spend, refund, adjust, offerOver } from './invites.js';
+import { getRecord, totals, personalLink, spend, refund, adjust, offerOver, refreshBoard, allRecords, boardPayload } from './invites.js';
 import { ICON_PNG } from './assets.js';
 import { Gateway } from './gateway.js';
 import { handleSite, listRequests, requestsText } from './site.js';
@@ -154,6 +154,7 @@ async function onCommand(i, env, ctx) {
     }
     if (opt.ajuster) {
       const t = await adjust(env, i.guild_id, target, opt.ajuster);
+      ctx.waitUntil(refreshBoard(env, new Budget(3), i.guild_id, cfg).catch((e) => console.log('board', e.message)));
       return reply(`✅ ${opt.ajuster > 0 ? '+' : ''}${opt.ajuster} pour <@${target}>.\n${invitesText(t, false)}`);
     }
     return reply(invitesText(totals(await getRecord(env, i.guild_id, target)), target === i.member.user.id, target));
@@ -222,6 +223,11 @@ async function onComponent(i, env, ctx) {
       await editOriginal(env, i.application_id, i.token, { content: `🔗 Ton lien personnel : https://discord.gg/${code}\nPartage-le : chaque personne qui rejoint avec ce lien compte pour toi.\n\n${invitesText(t, true)}` });
     });
     return DEFER_EPH();
+  }
+
+  if (id === 'invboard:refresh') {
+    if (!isStaff(i.member, cfg)) return reply('Réservé au staff.');
+    return json({ type: 7, data: boardPayload(await allRecords(env, i.guild_id)) });
   }
 
   if (id === 'offre:count') return reply(invitesText(totals(await getRecord(env, i.guild_id, uid)), true));
@@ -397,6 +403,7 @@ async function openOfferTicket(i, env, cfg, serviceId, values) {
     if (cfg.ch.notifs) {
       await api(env, b, 'POST', `/channels/${cfg.ch.notifs}/messages`, { allowed_mentions: { parse: [] }, embeds: [{ color: 0xf59e0b, title: `🎟️ Service gratuit réclamé #${num}`, description: `<@${uid}> · ${sv.emoji} ${sv.label} (${costText(sv)}) · <#${chan.id}>`, timestamp: new Date().toISOString() }] });
     }
+    await refreshBoard(env, b, gid, cfg).catch((e) => console.log('board', e.message));
     await editOriginal(env, i.application_id, i.token, { content: `✅ C'est parti ! Ton salon privé est ouvert : <#${chan.id}>${r.service.cost ? `\nIl te reste ${r.after} invitations.` : ''}`, components: [] });
   } catch (e) {
     await refund(env, gid, uid, r.service.cost || 0); // rien n'a été créé : on rend les invitations
@@ -702,6 +709,7 @@ async function stepPanels({ env, gid, cfg, b }) {
   const victims = existing.filter((c) => !ours.has(c.id) && defaults.includes(norm(c.name)) && (c.type !== T.CATEGORY || !existing.some((x) => x.parent_id === c.id && !defaults.includes(norm(x.name)))));
   victims.sort((a, c) => (a.type === T.CATEGORY) - (c.type === T.CATEGORY));
   for (const c of victims.slice(0, 8)) await api(env, b, 'DELETE', `/channels/${c.id}`, undefined, { reason: 'Nettoyage setup Neovv' }).catch(() => {});
+  await refreshBoard(env, b, gid, cfg).catch((e) => notes.push(`⚠️ Classement des invitations non créé (${e.status || e.message}).`));
   notes.push('Pense à inviter les bots de sécurité (voir le guide) et à donner le rôle 🛡️ Staff aux personnes de confiance.');
   return notes;
 }
