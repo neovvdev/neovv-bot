@@ -1,7 +1,8 @@
 // Connexion permanente à Discord (Gateway) dans un Durable Object Cloudflare.
-// Elle sert uniquement à détecter les arrivées et les départs de membres.
+// Elle sert à détecter les arrivées et les départs de membres (et l'invitation utilisée).
 import { api, Budget } from './discord.js';
 import { welcomeMessage, goodbyeMessage } from './texts.js';
+import { onJoin, onLeave, snapshot } from './invites.js';
 
 const GATEWAY_URL = 'https://gateway.discord.gg/?v=10&encoding=json';
 const INTENTS = (1 << 0) | (1 << 1); // GUILDS + GUILD_MEMBERS (intent privilégié à activer dans le portail)
@@ -31,6 +32,11 @@ export class Gateway {
 
   // Réveil périodique : traite les arrivées/départs en attente et garde la connexion
   async alarm() {
+    const gid = await this.state.storage.get('snapNeeded');
+    if (gid) {
+      try { await this.state.storage.put(`invsnap:${gid}`, await snapshot(this.env, new Budget(2), gid)); } catch (e) { console.log('snapshot', e.message); }
+      await this.state.storage.delete('snapNeeded');
+    }
     await this.flush();
     await this.ensure();
     await this.arm(TICK);
@@ -89,6 +95,10 @@ export class Gateway {
       case 7: case 9: this.close(); await this.ensure(); break; // Reconnexion demandée / session invalide
       case 0: // Événement
         if (m.t === 'READY') { this.ready = true; this.lastAck = Date.now(); }
+        if (m.t === 'GUILD_CREATE' && m.d?.id) { // photo des invitations au démarrage (pour savoir qui a invité qui)
+          await this.state.storage.put('snapNeeded', m.d.id);
+          await this.state.storage.setAlarm(Date.now() + 1000);
+        }
         if (m.t === 'GUILD_MEMBER_ADD' || m.t === 'GUILD_MEMBER_REMOVE') {
           if (m.d.user?.bot) break;
           const queue = (await this.state.storage.get('queue')) || [];
@@ -104,23 +114,29 @@ export class Gateway {
   async flush() {
     const queue = (await this.state.storage.get('queue')) || [];
     if (!queue.length) return;
-    await this.state.storage.put('queue', []);
-    const b = new Budget(40);
-    for (const ev of queue.slice(0, 15)) {
-      try { await announce(this.env, b, ev); } catch (e) { console.log('announce', e.message); }
+    await this.state.storage.put('queue', queue.slice(10)); // le reste au prochain réveil
+    if (queue.length > 10) await this.state.storage.setAlarm(Date.now() + 1000);
+    const b = new Budget(42);
+    for (const ev of queue.slice(0, 10)) {
+      try { await announce(this.env, b, ev, this.state.storage); } catch (e) { console.log('announce', e.message); }
     }
   }
 }
 
-export async function announce(env, b, ev) {
+export async function announce(env, b, ev, store) {
   const raw = env.NEOVV_KV ? await env.NEOVV_KV.get(`cfg:${ev.guild}`) : null;
   if (!raw) return;
   const cfg = JSON.parse(raw);
   const join = ev.t === 'GUILD_MEMBER_ADD';
+  let inviter = null;
+  try {
+    if (join && store) inviter = (await onJoin(env, b, store, ev.guild, ev.user))?.owner || null;
+    if (!join) await onLeave(env, ev.guild, ev.user);
+  } catch (e) { console.log('invites', e.message); }
   const channel = join ? cfg.ch.bienvenue : cfg.ch.au_revoir;
   if (!channel) return;
   let count = null;
   try { count = (await api(env, b, 'GET', `/guilds/${ev.guild}?with_counts=true`)).approximate_member_count; } catch {}
-  const payload = join ? welcomeMessage(ev.user, count, cfg.ch) : goodbyeMessage(ev.user, count);
+  const payload = join ? welcomeMessage(ev.user, count, cfg.ch, inviter) : goodbyeMessage(ev.user, count);
   await api(env, b, 'POST', `/channels/${channel}/messages`, payload);
 }
