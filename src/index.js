@@ -1,7 +1,8 @@
 // Bot Neovv — Cloudflare Worker (interactions HTTP, sans connexion permanente).
 import { api, editOriginal, followup, verifySignature, norm, Budget, BudgetError } from './discord.js';
 import { ROLES, OLD_ROLES, CATEGORIES, PRESETS, TICKETS, AUTOMOD, T, P, BRAND, ONBOARDING_DEFAULTS } from './layout.js';
-import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION, onboardingPrompts } from './texts.js';
+import { panels, FORUM_POSTS, WELCOME_SCREEN, GUILD_DESCRIPTION, onboardingPrompts, OFFER, costText } from './texts.js';
+import { getRecord, totals, personalLink, spend, refund, adjust, offerOver } from './invites.js';
 import { ICON_PNG } from './assets.js';
 import { Gateway } from './gateway.js';
 import { handleSite, listRequests, requestsText } from './site.js';
@@ -27,6 +28,10 @@ const COMMANDS = [
   { name: 'ajouter', description: 'Ajouter un membre au ticket actuel', default_member_permissions: String(P.TIMEOUT), contexts: [0],
     options: [{ type: 6, name: 'membre', description: 'Le membre à ajouter', required: true }] },
   { name: 'demandes', description: 'Voir les demandes en attente (site et tickets)', default_member_permissions: String(P.TIMEOUT), contexts: [0] },
+  { name: 'invitations', description: 'Tes invitations pour l\'offre services gratuits', contexts: [0], options: [
+    { type: 6, name: 'membre', description: '(staff) Voir les invitations d\'un membre', required: false },
+    { type: 4, name: 'ajuster', description: '(staff) Ajouter ou retirer des invitations à ce membre', required: false },
+  ] },
 ];
 
 async function registerCommands(env) {
@@ -141,6 +146,19 @@ async function onCommand(i, env, ctx) {
     return DEFER_EPH();
   }
 
+  if (name === 'invitations') {
+    const opt = Object.fromEntries((i.data.options || []).map((o) => [o.name, o.value]));
+    const target = opt.membre || i.member.user.id;
+    if ((opt.membre && opt.membre !== i.member.user.id) || opt.ajuster) {
+      if (!isStaff(i.member, cfg)) return reply('Seul le staff peut voir ou modifier les invitations d\'un autre membre.');
+    }
+    if (opt.ajuster) {
+      const t = await adjust(env, i.guild_id, target, opt.ajuster);
+      return reply(`✅ ${opt.ajuster > 0 ? '+' : ''}${opt.ajuster} pour <@${target}>.\n${invitesText(t, false)}`);
+    }
+    return reply(invitesText(totals(await getRecord(env, i.guild_id, target)), target === i.member.user.id, target));
+  }
+
   if (name === 'ajouter') {
     if (!isStaff(i.member, cfg)) return reply('Réservé au staff.');
     if (!isTicketChannel(i.channel)) return reply('Cette commande s\'utilise dans un ticket.');
@@ -193,6 +211,43 @@ async function onComponent(i, env, ctx) {
       await editOriginal(env, i.application_id, i.token, { content: list ? `✅ Tes rôles : ${list}` : '✅ Rôles retirés.' });
     });
     return DEFER_EPH();
+  }
+
+  if (id === 'offre:link') {
+    if (!cfg.ch.offre) return reply('Le salon de l\'offre n\'est pas encore créé (/setup).');
+    if (offerOver()) return reply('⌛ L\'offre est terminée. Merci à tous ceux qui ont participé !');
+    later(ctx, env, i, async () => {
+      const code = await personalLink(env, new Budget(4), i.guild_id, cfg.ch.offre, uid);
+      const t = totals(await getRecord(env, i.guild_id, uid));
+      await editOriginal(env, i.application_id, i.token, { content: `🔗 Ton lien personnel : https://discord.gg/${code}\nPartage-le : chaque personne qui rejoint avec ce lien compte pour toi.\n\n${invitesText(t, true)}` });
+    });
+    return DEFER_EPH();
+  }
+
+  if (id === 'offre:count') return reply(invitesText(totals(await getRecord(env, i.guild_id, uid)), true));
+
+  if (id === 'offre:claim') {
+    if (offerOver()) return reply('⌛ L\'offre est terminée. Merci à tous ceux qui ont participé !');
+    const t = totals(await getRecord(env, i.guild_id, uid));
+    const options = OFFER.services.filter((x) => !x.cost || x.cost <= t.available)
+      .map((x) => ({ label: x.label, value: x.id, description: x.cost ? `${x.cost} invitations` : 'Selon la complexité, à voir ensemble', emoji: { name: x.emoji } }));
+    const next = OFFER.services.filter((x) => x.cost && x.cost > t.available).sort((a, c) => a.cost - c.cost)[0];
+    const hint = next && options.length <= 1 ? `\nIl te manque **${next.cost - t.available}** invitations pour ${next.emoji} ${next.label}.` : '';
+    return reply(`🎁 Tu as **${t.available}** invitation${t.available > 1 ? 's' : ''} disponible${t.available > 1 ? 's' : ''}. Choisis ton service :${hint}`, {
+      components: [{ type: 1, components: [{ type: 3, custom_id: 'offre:pick', placeholder: 'Choisis un service', options }] }],
+    });
+  }
+
+  if (id === 'offre:pick') {
+    const sv = OFFER.services.find((x) => x.id === (i.data.values || [])[0]);
+    if (!sv) return reply('Service inconnu.');
+    return json({ type: 9, data: {
+      custom_id: `omodal:${sv.id}`, title: `${sv.emoji} ${sv.label}`.slice(0, 45),
+      components: [
+        { type: 1, components: [{ type: 4, custom_id: 'details', label: 'Décris ce que tu veux', style: 2, required: true, max_length: 1500, placeholder: 'Le style, le jeu ou le projet, les dimensions, les couleurs…' }] },
+        { type: 1, components: [{ type: 4, custom_id: 'refs', label: 'Liens ou exemples (facultatif)', style: 1, required: false, max_length: 300 }] },
+      ],
+    } });
   }
 
   if (id.startsWith('ticket:')) {
@@ -257,6 +312,11 @@ async function onModal(i, env, ctx) {
     return DEFER_EPH();
   }
 
+  if (id.startsWith('omodal:')) {
+    later(ctx, env, i, () => openOfferTicket(i, env, cfg, id.split(':')[1], v));
+    return DEFER_EPH();
+  }
+
   if (id === 'avis:submit') {
     const note = Number(v.note);
     if (!(note >= 1 && note <= 5)) return reply('La note doit être un chiffre entre 1 et 5.');
@@ -278,6 +338,70 @@ async function onModal(i, env, ctx) {
     return DEFER_EPH();
   }
   return reply('Formulaire inconnu.');
+}
+
+// ---------- offre : services gratuits contre des invitations ----------
+function invitesText(t, mine, who) {
+  const tu = mine ? 'Tu as' : `<@${who}> a`;
+  const lines = [`📊 ${tu} **${t.available}** invitation${t.available > 1 ? 's' : ''} disponible${t.available > 1 ? 's' : ''}.`];
+  lines.push(`Valides : ${t.valid}${t.spent ? ` · utilisées : ${t.spent}` : ''}${t.left ? ` · parties du serveur : ${t.left}` : ''}${t.refused ? ` · non comptées : ${t.refused}` : ''}`);
+  const can = OFFER.services.filter((x) => x.cost && x.cost <= t.available).map((x) => `${x.emoji} ${x.label}`);
+  const next = OFFER.services.filter((x) => x.cost && x.cost > t.available).sort((a, c) => a.cost - c.cost)[0];
+  if (can.length) lines.push(`Tu peux déjà réclamer : ${can.join(', ')}.`);
+  else if (next && mine) lines.push(`Encore **${next.cost - t.available}** pour ${next.emoji} ${next.label} (${costText(next)}).`);
+  if (offerOver()) lines.push('⌛ L\'offre est terminée.');
+  return lines.join('\n');
+}
+
+async function openOfferTicket(i, env, cfg, serviceId, values) {
+  const b = new Budget(10);
+  const gid = i.guild_id, uid = i.member.user.id, u = i.member.user;
+  if (offerOver()) throw new Error('L\'offre est terminée.');
+  if (!cfg.ch.c_tickets) throw new Error('Le serveur n\'est pas encore configuré (/setup).');
+  const channels = await api(env, b, 'GET', `/guilds/${gid}/channels`);
+  const mine = channels.find((c) => String(c.topic || '').startsWith(`ticket:offre:${uid}`));
+  if (mine) return editOriginal(env, i.application_id, i.token, { content: `Tu as déjà un service gratuit en cours : <#${mine.id}>. Termine-le avant d'en réclamer un autre.` });
+
+  const r = await spend(env, gid, uid, serviceId); // vérifie et réserve les invitations
+  try {
+    cfg.seq = (cfg.seq || 0) + 1;
+    await saveCfg(env, gid, cfg);
+    const num = pad(cfg.seq);
+    const userPerms = P.VIEW | P.SEND | P.HISTORY | P.ATTACH | P.EMBED_LINKS | P.ADD_REACTIONS;
+    const overwrites = [
+      { id: gid, type: 0, allow: '0', deny: String(P.VIEW) },
+      { id: uid, type: 1, allow: String(userPerms), deny: '0' },
+      { id: env.DISCORD_APP_ID, type: 1, allow: String(userPerms | P.MANAGE_CHANNELS), deny: '0' },
+    ];
+    if (cfg.roles.staff) overwrites.push({ id: cfg.roles.staff, type: 0, allow: String(userPerms | P.MANAGE_MESSAGES), deny: '0' });
+    const chan = await api(env, b, 'POST', `/guilds/${gid}/channels`, {
+      name: `🎟️・offre-${num}`, type: T.TEXT, parent_id: cfg.ch.c_tickets,
+      topic: `ticket:offre:${uid} · Service gratuit #${num} · ${u.username}`, permission_overwrites: overwrites,
+    }, { reason: `Service gratuit (invitations) de ${u.username}` });
+    const sv = r.service;
+    const staffPing = cfg.roles.staff ? ` <@&${cfg.roles.staff}>` : '';
+    await api(env, b, 'POST', `/channels/${chan.id}/messages`, {
+      content: `<@${uid}>${staffPing}`,
+      allowed_mentions: { users: [uid], roles: cfg.roles.staff ? [cfg.roles.staff] : [] },
+      embeds: [{
+        color: 0xf59e0b, title: `🎟️ Service gratuit #${num} : ${sv.emoji} ${sv.label}`,
+        description: sv.cost ? `Échangé contre **${sv.cost} invitations** (${r.before} → ${r.after} disponibles).` : 'Projet personnalisé : on définit ensemble ce qui est faisable selon tes invitations.',
+        fields: [
+          { name: 'Ce que tu veux', value: (values.details || '—').slice(0, 1024) },
+          ...(values.refs ? [{ name: 'Liens ou exemples', value: values.refs.slice(0, 1024) }] : []),
+        ],
+        footer: { text: `Ouvert par ${u.username}` }, timestamp: new Date().toISOString(),
+      }],
+      components: [ticketButtons(false)],
+    });
+    if (cfg.ch.notifs) {
+      await api(env, b, 'POST', `/channels/${cfg.ch.notifs}/messages`, { allowed_mentions: { parse: [] }, embeds: [{ color: 0xf59e0b, title: `🎟️ Service gratuit réclamé #${num}`, description: `<@${uid}> · ${sv.emoji} ${sv.label} (${costText(sv)}) · <#${chan.id}>`, timestamp: new Date().toISOString() }] });
+    }
+    await editOriginal(env, i.application_id, i.token, { content: `✅ C'est parti ! Ton salon privé est ouvert : <#${chan.id}>${r.service.cost ? `\nIl te reste ${r.after} invitations.` : ''}`, components: [] });
+  } catch (e) {
+    await refund(env, gid, uid, r.service.cost || 0); // rien n'a été créé : on rend les invitations
+    throw e;
+  }
 }
 
 // ---------- tickets ----------
@@ -340,7 +464,7 @@ async function closeTicket(i, env, cfg) {
     return `[${when}] ${m.author?.username || '?'} : ${parts.join(' ').trim()}`;
   });
   const transcript = `Ticket ${chan.name}\nOuvert par ${owner} · fermé par ${closer.username} (${closer.id})\n\n${lines.join('\n')}\n`;
-  const t = TICKETS[type] || (type === 'site' ? { emoji: '🌐', label: 'Demande du site', color: 0x22d3ee } : { emoji: '🎫', label: 'Ticket', color: BRAND });
+  const t = TICKETS[type] || (type === 'site' ? { emoji: '🌐', label: 'Demande du site', color: 0x22d3ee } : type === 'offre' ? { emoji: '🎟️', label: 'Service gratuit', color: 0xf59e0b } : { emoji: '🎫', label: 'Ticket', color: BRAND });
   const embed = { color: t.color, title: `🔒 Ticket fermé : ${chan.name}`, fields: [
     { name: 'Ouvert par', value: `<@${owner}>`, inline: true }, { name: 'Fermé par', value: `<@${closer.id}>`, inline: true },
     { name: 'Messages', value: String(lines.length), inline: true }], timestamp: new Date().toISOString() };
