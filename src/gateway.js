@@ -2,7 +2,7 @@
 // Elle sert à détecter les arrivées et les départs de membres (et l'invitation utilisée).
 import { api, Budget } from './discord.js';
 import { welcomeMessage, goodbyeMessage } from './texts.js';
-import { onJoin, onLeave, snapshot } from './invites.js';
+import { onJoin, onLeave, snapshot, refreshBoard, trackLine } from './invites.js';
 
 const GATEWAY_URL = 'https://gateway.discord.gg/?v=10&encoding=json';
 const INTENTS = (1 << 0) | (1 << 1); // GUILDS + GUILD_MEMBERS (intent privilégié à activer dans le portail)
@@ -114,11 +114,15 @@ export class Gateway {
   async flush() {
     const queue = (await this.state.storage.get('queue')) || [];
     if (!queue.length) return;
-    await this.state.storage.put('queue', queue.slice(10)); // le reste au prochain réveil
-    if (queue.length > 10) await this.state.storage.setAlarm(Date.now() + 1000);
+    await this.state.storage.put('queue', queue.slice(8)); // le reste au prochain réveil
+    if (queue.length > 8) await this.state.storage.setAlarm(Date.now() + 1000);
     const b = new Budget(42);
-    for (const ev of queue.slice(0, 10)) {
-      try { await announce(this.env, b, ev, this.state.storage); } catch (e) { console.log('announce', e.message); }
+    const touched = new Set();
+    for (const ev of queue.slice(0, 8)) {
+      try { if (await announce(this.env, b, ev, this.state.storage)) touched.add(ev.guild); } catch (e) { console.log('announce', e.message); }
+    }
+    for (const gid of touched) {
+      try { await refreshBoard(this.env, b, gid); } catch (e) { console.log('board', e.message); }
     }
   }
 }
@@ -128,15 +132,22 @@ export async function announce(env, b, ev, store) {
   if (!raw) return;
   const cfg = JSON.parse(raw);
   const join = ev.t === 'GUILD_MEMBER_ADD';
-  let inviter = null;
+  let inviter = null, res = null;
   try {
-    if (join && store) inviter = (await onJoin(env, b, store, ev.guild, ev.user))?.owner || null;
-    if (!join) await onLeave(env, ev.guild, ev.user);
+    if (join && store) res = await onJoin(env, b, store, ev.guild, ev.user);
+    if (!join) res = await onLeave(env, ev.guild, ev.user);
+    inviter = join ? res?.owner || null : null;
+    // suivi staff : qui a fait venir qui
+    if (cfg.ch.suivi_inv && (join || res)) {
+      await api(env, b, 'POST', `/channels/${cfg.ch.suivi_inv}/messages`, { content: trackLine(join, ev.user, res), allowed_mentions: { parse: [] } });
+    }
   } catch (e) { console.log('invites', e.message); }
+  const tracked = !!(res?.owner);
   const channel = join ? cfg.ch.bienvenue : cfg.ch.au_revoir;
-  if (!channel) return;
+  if (!channel) return tracked;
   let count = null;
   try { count = (await api(env, b, 'GET', `/guilds/${ev.guild}?with_counts=true`)).approximate_member_count; } catch {}
   const payload = join ? welcomeMessage(ev.user, count, cfg.ch, inviter) : goodbyeMessage(ev.user, count);
   await api(env, b, 'POST', `/channels/${channel}/messages`, payload);
+  return tracked;
 }
