@@ -8,6 +8,7 @@
 import { api, apiBase, Budget } from './discord.js';
 import { P, T } from './layout.js';
 import { loadCfg, saveCfg, ticketButtons } from './index.js';
+import { OFFER } from './texts.js';
 
 const SESSION_DAYS = 30;
 const CLIENT_TAG = ' · site'; // suffixe des messages envoyés par un client depuis le site
@@ -261,6 +262,26 @@ export async function listRequests(env, b, gid) {
   return out;
 }
 
+// Offre de la semaine : dates, services et lien vers le salon (public)
+let offerMemo = null;
+async function offerInfo(env) {
+  const base = { start: OFFER.start, end: OFFER.end, services: OFFER.services.map(({ id, label, cost }) => ({ id, label, cost })), invite: null };
+  if (offerMemo && offerMemo.t > Date.now() - 3600e3) return { ...base, invite: offerMemo.invite };
+  const gid = await guildId(env);
+  if (!gid) return base;
+  let invite = await env.NEOVV_KV.get(`offer:invite:${gid}`);
+  if (!invite) {
+    const cfg = await loadCfg(env, gid);
+    if (cfg.ch.offre) {
+      const inv = await api(env, new Budget(2), 'POST', `/channels/${cfg.ch.offre}/invites`, { max_age: 0, max_uses: 0, unique: false }, { reason: 'Lien de l\'offre sur le portfolio' });
+      invite = `https://discord.gg/${inv.code}`;
+      await env.NEOVV_KV.put(`offer:invite:${gid}`, invite);
+    }
+  }
+  if (invite) offerMemo = { t: Date.now(), invite };
+  return { ...base, invite };
+}
+
 // ---------- API pour le site ----------
 async function session(env, request) {
   const h = request.headers.get('Authorization') || '';
@@ -275,6 +296,8 @@ export async function handleSite(request, env, url) {
     if (path === '/auth/ready') return out(env, request, { ready: !!env.DISCORD_CLIENT_SECRET });
     if (path === '/auth/login') return await login(env, request, url);
     if (path === '/auth/callback') return await callback(env, request, url);
+
+    if (path === '/api/offer') return out(env, request, await offerInfo(env));
 
     const s = await session(env, request);
     if (!s) return out(env, request, { error: 'auth' }, 401);
