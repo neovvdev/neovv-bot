@@ -6,6 +6,30 @@ const ch = (id) => (id ? `<#${id}>` : '#salon');
 const link = (label, url, emoji) => ({ type: 2, style: 5, label, url, ...(emoji ? { emoji: { name: emoji } } : {}) });
 const row = (...components) => ({ type: 1, components });
 
+// ---------- Offre de la semaine : services gratuits contre des invitations ----------
+// Dates en UTC : du 16 décembre 2026 au 23 décembre 2026 à 23 h 59 (heure de Paris)
+export const OFFER = {
+  start: '2026-12-15T23:00:00Z',
+  end: '2026-12-23T22:59:00Z',
+  minAccountDays: 7,
+  services: [
+    { id: 'modele3d', label: 'Modélisation 3D', emoji: '🧊', cost: 30 },
+    { id: 'vfx', label: 'VFX', emoji: '✨', cost: 15 },
+    { id: 'sfx', label: 'SFX', emoji: '🔊', cost: 10 },
+    { id: 'anim', label: 'Animations', emoji: '🎞️', cost: 20 },
+    { id: 'uiux', label: 'UI/UX Design', emoji: '📱', cost: 25 },
+    { id: 'logo', label: 'Logo', emoji: '🎨', cost: 15 },
+    { id: 'icone', label: 'Icône Roblox', emoji: '🔷', cost: 10 },
+    { id: 'miniature', label: 'Miniature Roblox', emoji: '🖼️', cost: 15 },
+    { id: 'build', label: 'Building / Mapping', emoji: '🏗️', cost: 40 },
+    { id: 'texture', label: 'Texturing', emoji: '🧱', cost: 10 },
+    { id: 'assets', label: "Création d'assets", emoji: '📦', cost: 20 },
+    { id: 'perso', label: 'Projet personnalisé', emoji: '🛠️', cost: null },
+  ],
+};
+const unix = (iso) => Math.floor(Date.parse(iso) / 1000);
+export const costText = (s) => (s.cost ? `${s.cost} invitations` : 'selon la complexité');
+
 // ctx = { guildId, ch: {key: id}, roles: {key: id} }
 export function panels(ctx) {
   const c = ctx.ch;
@@ -174,6 +198,37 @@ export function panels(ctx) {
       }],
     },
 
+    offre: {
+      embeds: [{
+        color: 0xf59e0b,
+        title: '🎟️ Services gratuits contre des invitations',
+        description: [
+          `Jusqu'au <t:${unix(OFFER.end)}:F> (<t:${unix(OFFER.end)}:R>), invite des personnes sur le serveur et échange tes invitations contre un service **gratuit**.`,
+          '',
+          '**Comment ça marche**',
+          '1️⃣ Clique sur **Mon lien d\'invitation** : le bot te donne ton lien personnel.',
+          '2️⃣ Partage-le. Chaque personne qui rejoint avec ton lien compte pour toi.',
+          '3️⃣ Quand tu as assez d\'invitations, clique sur **Réclamer un service** : un salon privé s\'ouvre avec moi.',
+        ].join('\n'),
+        fields: [
+          { name: '🎁 Les services', value: OFFER.services.map((s) => `${s.emoji} **${s.label}** · ${costText(s)}`).join('\n') },
+          { name: '📏 Les règles', value: [
+            `• Une invitation compte si le compte a plus de ${OFFER.minAccountDays} jours et reste sur le serveur.`,
+            '• Une personne qui avait déjà rejoint ne compte pas une 2e fois.',
+            '• Si quelqu\'un quitte le serveur, son invitation est retirée.',
+            '• Faux comptes ou échanges d\'invitations : offre annulée.',
+            '• Un service à la fois. Le projet personnalisé se discute en salon privé.',
+          ].join('\n') },
+        ],
+        footer: FOOT,
+      }],
+      components: [row(
+        { type: 2, style: 1, label: 'Mon lien d\'invitation', custom_id: 'offre:link', emoji: { name: '🔗' } },
+        { type: 2, style: 2, label: 'Mes invitations', custom_id: 'offre:count', emoji: { name: '📊' } },
+        { type: 2, style: 3, label: 'Réclamer un service', custom_id: 'offre:claim', emoji: { name: '🎁' } },
+      )],
+    },
+
     demandes_free: {
       embeds: [{
         color: BRAND,
@@ -309,7 +364,7 @@ export const WELCOME_GIF = 'https://raw.githubusercontent.com/neovvdev/neovv-bot
 const avatarOf = (u) => (u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : `https://cdn.discordapp.com/embed/avatars/${(BigInt(u.id) >> 22n) % 6n}.png`);
 const nth = (n) => (n === 1 ? '1ᵉʳ' : `${n}ᵉ`);
 
-export function welcomeMessage(u, count, c) {
+export function welcomeMessage(u, count, c, inviter) {
   return {
     content: `Bienvenue <@${u.id}> ! 👋`,
     allowed_mentions: { users: [u.id] },
@@ -324,6 +379,7 @@ export function welcomeMessage(u, count, c) {
         `🎭 Tes notifs et ton métier : ${ch(c.roles)}`,
         `🙌 Présente-toi : ${ch(c.presentations)}`,
         `🛒 Commander : ${ch(c.commander)}`,
+        ...(inviter ? ['', `🎟️ Invité par <@${inviter}>`] : []),
       ].join('\n'),
       thumbnail: { url: avatarOf(u) },
       image: { url: WELCOME_GIF },
