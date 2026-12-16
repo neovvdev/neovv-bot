@@ -127,6 +127,7 @@ export const CATEGORIES = [
   ] },
   { key: 'c_annonces', name: '➜ Annonces', preset: 'public_ro', channels: [
     { key: 'annonces', name: '📢・annonces', type: T.ANNOUNCE, community: true, preset: 'public_react', topic: 'Les annonces officielles de Neovv.' },
+    { key: 'offre', name: '🎟️・services-contre-invitations', preset: 'public_ro', topic: 'Offre de la semaine : invite des personnes et échange tes invitations contre un service gratuit.' },
     { key: 'maj', name: '🚧・mises-à-jour', type: T.ANNOUNCE, community: true, preset: 'public_react', topic: 'Les changements du serveur, des services et des modèles.' },
     { key: 'giveaways', name: '🎉・giveaways', preset: 'public_react', topic: 'Les concours et cadeaux.' },
     { key: 'events', name: '🎮・events', preset: 'public_react', topic: 'Lives, concours de création, game jams.' },
@@ -237,6 +238,6 @@ export const AUTOMOD = [
 
 // Écran d'accueil de Discord (Onboarding) : salons affichés à tous par défaut.
 // Les salons métiers s'ajoutent selon les réponses à la question « Quel est ton métier ? »
-export const ONBOARDING_DEFAULTS = ['bienvenue', 'reglement', 'infos', 'roles', 'annonces', 'maj', 'giveaways', 'events',
+export const ONBOARDING_DEFAULTS = ['bienvenue', 'reglement', 'infos', 'roles', 'annonces', 'offre', 'maj', 'giveaways', 'events',
   'services', 'realisations', 'avis', 'faq', 'commander', 'portfolio', 'free', 'demandes_free',
   'collabs', 'cours', 'creations', 'entraide', 'offres', 'general', 'presentations', 'bots', 'suggestions', 'support', 'vocal', 'chill'];
