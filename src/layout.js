@@ -179,6 +179,7 @@ export const CATEGORIES = [
   { key: 'c_tickets', name: '➜ Tickets', preset: 'hidden', channels: [] },
   { key: 'c_staff', name: '➜ Staff', preset: 'staff', channels: [
     { key: 'notifs', name: '🔔・notifications', preset: 'staff', topic: 'Nouvelles commandes, demandes du site et tickets.' },
+    { key: 'suivi_inv', name: '📊・suivi-invitations', preset: 'staff', topic: 'Qui a fait venir qui : classement et détail de chaque arrivée et départ (offre services contre invitations).' },
     { key: 'logs_tickets', name: '📋・logs-tickets', preset: 'staff', topic: 'Ouvertures, fermetures et transcriptions des tickets.' },
     { key: 'logs_mod', name: '🛡️・logs-modération', preset: 'staff', topic: 'Alertes AutoMod et bots de sécurité.' },
     { key: 'staff_chat', name: '💬・staff', preset: 'staff', topic: 'Discussion du staff.' },
